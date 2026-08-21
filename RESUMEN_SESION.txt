@@ -1,0 +1,340 @@
+# RESUMEN DE SESION - Plataforma Judicial
+
+## CONTEXTO GENERAL
+Esta es una plataforma cloud para transcripcion automatizada y generacion de actas judiciales mediante IA.
+Es una tesis de grado: "Plataforma Cloud para la transcripcion automatizada y generacion de
+actas judiciales mediante IA, bajo protocolos de seguridad y privacidad de Datos."
+
+### Que hace la plataforma (flujo completo)
+1. Un usuario crea un EXPEDIENTE (caso judicial con numero, partes, juez, unidad judicial)
+2. Dentro del expediente crea AUDIENCIAS (reconstruccion de hechos, alegatos, sentencia, etc.)
+3. En cada audiencia sube un audio de la diligencia judicial
+4. El audio se transcribe automaticamente con faster-whisper (ASR local en CPU)
+5. Se identifican los speakers (juez, testigo, abogado, etc.) con pyannote-audio (diarizacion)
+6. La transcripcion con speakers se envia a Google Gemini para generar un acta judicial estructurada
+7. El acta se guarda en formato JSON con la estructura del COFJ Ecuador
+8. El acta se puede EDITAR directamente en la interfaz (campos de texto editables)
+9. El acta se puede exportar a PDF
+10. Los expedientes/audiencias/actas quedan registrados con logs de auditoria
+
+### Stack tecnico
+- Backend: FastAPI + SQLAlchemy (async) + PostgreSQL 16 (Docker)
+- ASR: faster-whisper (small model, CPU)
+- Diarizacion: pyannote/speaker-diarization-3.1 (CPU, ~7 min para 3 min de audio)
+- Conversion de audio: av (FFmpeg) - convierte cualquier formato a WAV 16kHz mono antes de procesar
+- LLM: Google Gemini (fallback automatico: 3.6-flash -> 3.7-flash -> 3.5-flash)
+- PDF: fpdf2 (generacion de actas judiciales en formato PDF)
+- Seguridad: JWT + bcrypt + roles (admin, judge, secretary, viewer) + logs de auditoria
+- Frontend: React + Vite (puerto 3000, proxy a backend en 8000)
+- Docker Compose: PostgreSQL 16 + backend
+- Documentacion: Swagger UI en /docs (con autenticacion JWT integrada)
+
+### Roles del sistema
+- admin: puede todo (CRUD usuarios, expedientes, meetings, actas, auditoria, eliminar expedientes)
+- judge: puede crear expedientes, meetings, subir audio, transcribir, generar actas, editar actas
+- secretary: puede crear expedientes, meetings, subir audio, transcribir, generar actas, editar actas
+- viewer: solo lectura
+
+## Ubicacion
+C:\Users\alexa\plataforma-judicial\
+
+## Entorno instalado
+- Docker Desktop instalado y funcionando
+- Python 3.11.x en backend/venv
+- torch 2.5.1+cpu / torchaudio 2.5.1+cpu (compatibles con pyannote 3.3.2)
+- huggingface_hub 1.28.0 (con parches en pyannote para usar `token=` en vez de `use_auth_token=`)
+- speechbrain 1.1.0 (con parche en importutils para no fallar en lazy imports)
+- matplotlib instalado (dependencia de pyannote)
+- transformers 5.15.0 (dependencia de speechbrain 1.1.0)
+- google-genai 2.18.1 (SDK nueva de Google, reemplaza a google-generativeai)
+- pydantic 2.13.4 / pydantic-core 2.46.4 (actualizados por google-genai)
+- av 18.1.0 (FFmpeg wrapper para conversion de audio)
+- fpdf2 2.8.8 (generacion de PDFs)
+- PostgreSQL 16 en Docker, puerto 5432
+- .env configurado con todas las API keys
+- Node.js v18.20.8 / npm 10.8.2 (frontend)
+- React + Vite (frontend)
+
+## Estado de la DB
+- DB limpiada (Sesion 6): sin expedientes, meetings, audios, transcripciones ni actas
+- Usuario unico: testjudge / test1234 (role: judge)
+- Backend usa `create_all()` en el lifespan + migracion manual para expediente_id
+- Tablas: users, expedientes, meetings, audio_files, transcriptions, judicial_acts, audit_logs
+- Columnas expedientes: id, case_number (unique), title, description, plaintiff, defendant, court_name, judge_name, status, created_by, created_at, updated_at
+- Columnas meetings: id, title, description, meeting_date, case_number, court_name, judge_name, expediente_id (nullable FK), created_by, created_at, updated_at
+- Columnas transcriptions: id, audio_file_id, full_text, language_detected, confidence_score, language_probability, speakers, speaker_labels, segments, processing_time_seconds, whisper_model, created_at
+
+## Cambios realizados (todas las sesiones acumuladas)
+
+### Sesion 1-2: Backend base + fixes iniciales
+- Endpoint POST /api/acts/generate (fix selectinload)
+- Endpoint GET /api/meetings/{meeting_id}/audio
+- Script seed automatico de usuario de prueba (seed_default_user)
+- Fix login IPv6 vs IPv4 (Vite proxy)
+- Fix passlib/bcrypt, greenlet_spawn, huggingface_hub, speechbrain, google-genai
+
+### Sesion 3: Frontend React + Vite
+- Estructura: src/api, src/components, src/pages, src/context
+- Paginas: Login, Dashboard, NewMeeting, MeetingDetail
+- Componentes: Navbar, AuthContext, API axios con JWT
+
+### Sesion 4: Fix diarizacion + mejoras
+- Fix diarizacion en frontend (speakers + timestamps)
+- Merge de bloques contiguos del mismo speaker
+- Asignacion manual de roles a speakers (Juez, Defensa, etc.) con persistencia en DB
+- Conversion de audio a WAV con av/FFmpeg (soporte M4A/MP3/etc)
+- Sistema de fallback automatico de modelos Gemini
+- Upgrade Whisper de base a small
+- Limpieza de disco (Papelera+Temp+pip cache)
+
+### Sesion 5: Fix confianza + orden speakers + Swagger + PDF + UX
+- Bug #28: confidence_score usaba language_probability -> fix: exp(mean(avg_logprob))
+- Bug #29: Speakers en desorden -> fix: ordenar por numero de label
+- Swagger habilitado con autenticacion JWT integrada
+- Exportar acta a PDF con fpdf2
+- Loading states con timer en tiempo real
+- Fix PDF resoluciones: cell() -> multi_cell()
+
+### Sesion 6: Expedientes + Acta Editable
+**Expedientes:**
+- Nuevo modelo Expediente: tabla expedientes con case_number (unique), title, description, plaintiff, defendant, court_name, judge_name, status
+- Relacion 1:N: Expediente -> N Meetings. Meeting tiene expediente_id (nullable)
+- Migracion automatica en main.py: agrega columna expediente_id si no existe
+- CRUD completo: GET/POST/PUT/DELETE /api/expedientes/
+- Crear audiencia dentro de expediente: POST /api/expedientes/{id}/meetings (hereda datos)
+- Dashboard muestra expedientes (no meetings directamente)
+- Paginas nuevas: NewExpediente, ExpedienteDetail
+- NewMeeting acepta expedienteId por URL, pre-carga datos del expediente
+- Backward compatible: meetings sin expediente_id siguen funcionando
+
+**Acta editable:**
+- Nuevo endpoint PUT /api/acts/{act_id} para actualizar contenido del acta
+- Nuevo schema JudicialActUpdate(content: dict)
+- Frontend: JSON crudo reemplazado por formulario editable con secciones:
+  - Informacion General (tipo_diligencia, marco_normativo, fecha_registro, unidad_judicial)
+  - Comparecientes (agregar/eliminar dinamicamente, campos: nombre, identificacion, calidad_procesal, representacion)
+  - Desarrollo de la Diligencia (resumen_tecnico_juridico, observaciones_secretariales)
+  - Resoluciones y Acuerdos (agregar/eliminar dinamicamente, codigo automatico RES-001, RES-002...)
+- Botones: Editar Acta, Guardar Cambios, Cancelar
+- Guardado con log de auditoria
+
+**Bug fix Sesion 6:**
+- Bug #31: Crear expediente retornaba 500. Causa: create_expediente y update_expediente no cargaban selectinload(Expediente.meetings) antes de retornar, Pydantic intentaba serializar la relacion y SQLAlchemy fallaba con lazy loading en async (MissingGreenlet). Fix: despues del commit, hacer nueva consulta con selectinload antes de retornar.
+
+## Bugs corregidos (acumulado todas las sesiones)
+1. lazy import pyannote en diarization.py (evita error torchaudio.AudioMetaData)
+2. import UserRole en audit.py (estaba dentro de funcion, se movio arriba)
+3. passlib incompatible con bcrypt 5.0.0 -> reemplazado por bcrypt directo en auth.py
+4. greenlet_spawn error en SQLAlchemy async -> selectinload(AudioFile.transcription)
+5. sync transcribe_audio bloqueaba event loop -> asyncio.to_thread()
+6. config.py no encontraba .env -> path relativo al proyecto raiz
+7. huggingface_hub 1.x elimino use_auth_token -> parche en pyannote pipeline.py y model.py
+8. speechbrain 1.1.0 + inspect.stack() causaba ImportError de k2/flair -> parche en k2_fsa/__init__.py e importutils.py
+9. google-generativeai no soporta API keys AQ. -> migrado a google-genai SDK
+10. Gemini gemini-2.0-flash y gemini-2.5-flash no disponibles para cuentas nuevas -> cambiado a gemini-3.6-flash
+11. process_transcription_to_acta() era sync pero se llamaba desde endpoint async -> ahora es async con asyncio.to_thread()
+12. POST /api/acts/generate retornaba 500 -> faltaba selectinload(AudioFile.transcription) en la consulta
+13. Login testjudge/test1234 fallaba desde el frontend -> Vite proxy usaba IPv6 (::1:8000) pero uvicorn escucha IPv4 (127.0.0.1:8000) -> fix: cambiar target a http://127.0.0.1:8000 en vite.config.js
+14. Usuario testjudge no existia en la DB -> agregado script seed en main.py (seed_default_user) que crea el usuario al iniciar si no existe
+15. Transcripcion no mostraba diarizacion (speakers + timestamps) en el frontend -> fix backend (agregar segments al endpoint /audio) + fix frontend (visualizacion diarizada completa)
+16. Diarizacion mostraba segments individuales del mismo speaker -> merge de bloques contiguos en merge_transcription_with_speakers()
+17. Speakers solo mostraban SPEAKER_XX sin contexto -> asignacion manual de roles (Juez, Defensa, etc.) con persistencia en DB
+18. Diarizacion fallaba silenciosamente -> segments sin campo 'speaker' -> todos mostraban "Desconocido" -> fix: logging robusto + campo speaker garantizado
+19. UI speaker labels no aparecia cuando speakers era null/empty -> fix: getDetectedSpeakers() extrae speakers de segments
+20. Errores de diarizacion se perdian en print() -> fix: logging con exc_info para stack trace completo
+21. Segments sin campo 'speaker' causaban bugs en frontend -> fix: asignar "Desconocido" explicitamente
+22. Diarizacion fallaba con archivos M4A/MP3/etc -> torchaudio no soporta estos formatos -> fix: convertir a WAV con av/FFmpeg antes de procesar
+23. Speakers aparecian en desorden -> set() no preserva orden de insercion -> fix: usar insercion ordenada
+24. Generacion de acta fallaba por saturacion del modelo -> sin fallback -> fix: sistema de fallback automatico entre modelos Gemini
+25. Modelo Whisper base tenia baja precision para audio judicial -> fix: cambiado a small (mayor precision)
+26. Configuracion de Whisper no se actualizaba al cambiar config.py -> .env sobreescribe el default -> fix: actualizar WHISPER_MODEL_SIZE en .env
+27. Disco lleno no permitia descargar large-v3 (necesita ~3GB, solo habia 1.4GB) -> fix: limpiar espacio + usar small
+28. confidence_score usaba language_probability (prob. de idioma) en vez de avg_logprob real -> fix: calcular exp(mean(avg_logprob)) como confidence_score real
+29. Speakers aparecian en orden incorrecto (SPEAKER_01 antes que SPEAKER_00) -> fix: ordenar speakers por numero de label
+30. Resoluciones en PDF se salian de la hoja sin wrap de texto -> fix: usar multi_cell() para descripcion de resoluciones
+31. Crear expediente retornaba 500 (MissingGreenlet) -> create/update no cargaban selectinload(Expediente.meetings) -> fix: nueva consulta con selectinload despues del commit
+
+## Parches aplicados en site-packages (NO estan en requirements.txt)
+Estos parches se perdieran si se reinstalan los paquetes:
+- pyannote/audio/core/pipeline.py linea 102: use_auth_token= -> token=
+- pyannote/audio/core/model.py: todas las llamadas a hf_hub_download con use_auth_token -> token=
+- speechbrain/integrations/k2_fsa/__init__.py: el ImportError de k2 ahora se ignora silenciosamente
+- speechbrain/utils/importutils.py __getattr__: atributos dunder no disparan lazy import
+
+## Rendimiento medido (CPU, audio ~3 min)
+- Transcripcion (faster-whisper base): ~83 segundos
+- Transcripcion (faster-whisper small): ~3-4 minutos (ACTUALMENTE EN USO)
+- Transcripcion (faster-whisper medium): ~8-10 minutos
+- Transcripcion (faster-whisper large-v3): ~15-20 minutos (requiere ~3GB disco + ~10GB RAM)
+- Diarizacion (pyannote speaker-diarization-3.1): ~404 segundos (~7 min)
+- Conversion audio a WAV (av/FFmpeg): ~1-2 segundos
+- Total pipeline (small): ~10-11 minutos en CPU
+- Total pipeline (base): ~8-9 minutos en CPU
+- Generacion acta Gemini: ~10-30 segundos (depende del modelo y carga)
+- Generacion PDF: ~1 segundo
+
+## Estado actual - TODO
+1. Backend corriendo en http://localhost:8000 (uvicorn --reload)
+2. PostgreSQL corriendo en Docker (puerto 5432)
+3. Frontend configurado en http://localhost:3000 (vite dev server)
+4. Swagger documentacion en http://localhost:8000/docs
+5. .env configurado con API keys (GOOGLE_API_KEY con formato AQ., HUGGINGFACE_TOKEN, WHISPER_MODEL_SIZE=small)
+6. Transcripcion FUNCIONANDO (whisper small, conversion automatica a WAV, confidence_score real, loading states)
+7. Diarizacion FUNCIONANDO (pyannote con audio convertido a WAV, soporte para M4A/MP3/etc, speakers ordenados)
+8. Asignacion manual de roles FUNCIONANDO (Juez, Defensa, Testigo, etc.)
+9. Generacion de actas con Gemini FUNCIONANDO (con fallback automatico de modelos)
+10. Acta judicial EDITABLE (formulario con campos de texto, agregar/eliminar comparecientes y resoluciones)
+11. Exportar acta a PDF FUNCIONANDO (endpoint + boton en frontend)
+12. Expedientes FUNCIONANDO (CRUD completo, vinculacion 1:N con audiencias, backward compatible)
+13. Frontend FUNCIONANDO (Login, Dashboard expedientes, ExpedienteDetail, MeetingDetail con diarizacion + acta editable)
+14. DB LIMPIA (sin datos, solo usuario testjudge)
+15. PENDIENTE: Validacion de formularios (numero de caso formato, campos obligatorios)
+16. PENDIENTE: Paginacion
+17. PENDIENTE: Pagina de auditoria (quien hizo que y cuando)
+18. PENDIENTE: CRUD de usuarios (solo admin)
+19. PENDIENTE: Optimizar pipeline para GPU cuando este disponible
+20. PENDIENTE: Upgrade a Whisper medium o large-v3 cuando haya mas espacio en disco
+
+## Archivos modificados en Sesion 6
+Backend:
+- `app/models.py` - Nuevo modelo Expediente, Meeting con expediente_id (nullable), User con relationship expedientes
+- `app/schemas.py` - Nuevos schemas: ExpedienteCreate, ExpedienteUpdate, ExpedienteResponse, ExpedienteListResponse, MeetingBrief, MeetingCreate con expediente_id, JudicialActUpdate(content: dict)
+- `app/routes/expedientes.py` - NUEVO: CRUD expedientes + crear audiencia dentro de expediente (con selectinload en create/update)
+- `app/routes/meetings.py` - create_meeting maneja expediente_id, hereda datos del expediente, importa Expediente
+- `app/routes/acts.py` - Nuevo endpoint PUT /{act_id} para actualizar acta con log de auditoria
+- `app/main.py` - migrate_add_expediente_id(), router expedientes incluido, import expedientes
+
+Frontend:
+- `frontend/src/pages/Dashboard.jsx` - Muestra expedientes (no meetings), con status-badge, meetings_count
+- `frontend/src/pages/NewExpediente.jsx` - NUEVO: formulario crear expediente (case_number, title, plaintiff, defendant, court_name, judge_name, status, description)
+- `frontend/src/pages/ExpedienteDetail.jsx` - NUEVO: detalle expediente con info, cambiar estado, eliminar (admin), lista de audiencias ordenadas, boton nueva audiencia
+- `frontend/src/pages/NewMeeting.jsx` - Acepta expedienteId por URL (/expedientes/:expedienteId/meetings/new), pre-carga datos del expediente, envia POST a /api/expedientes/{id}/meetings
+- `frontend/src/pages/MeetingDetail.jsx` - Boton Volver regresa al expediente, ACTA EDITABLE: reemplaza JSON crudo por formulario con secciones editables (info general, comparecientes con add/remove, desarrollo, resoluciones con add/remove), boton Editar/Guardar/Cancelar, PUT a /api/acts/{id}
+- `frontend/src/App.jsx` - Nuevas rutas: /expedientes/new, /expedientes/:id, /expedientes/:expedienteId/meetings/new
+- `frontend/src/components/Navbar.jsx` - Link a "Expedientes"
+- `frontend/src/index.css` - Estilos nuevos: status-badge, expediente-card-header, meetings-list, expediente-context, btn-danger, act-editable-form, act-section, act-field, act-compareciente, act-resolucion, btn-add-item, btn-remove-item, act-actions, resolucion-codigo
+
+## Archivos modificados en sesiones anteriores
+- `app/services/audio_utils.py` - Funcion convert_to_wav() para conversion de cualquier formato a WAV 16kHz mono
+- `app/services/diarization.py` - Integrada conversion WAV, logging robusto, merge mejorado
+- `app/services/llm_processor.py` - Sistema de fallback automatico de modelos Gemini (3.6 -> 3.7 -> 3.5)
+- `app/services/pdf_generator.py` - NUEVO: Generacion de PDFs con fpdf2 para actas judiciales
+- `app/services/transcription.py` - confidence_score calculado desde avg_logprob real, nuevos campos por segmento, campo language_probability
+- `app/config.py` - Whisper cambiado de base a small
+- `.env` - WHISPER_MODEL_SIZE=small
+
+## Conversion de audio
+- **Problema**: pyannote (torchaudio) no puede leer M4A, MP3, OGG, etc. Solo soporta WAV/FLAC
+- **Solucion**: Funcion `convert_to_wav()` en `app/services/audio_utils.py`
+- Usa `av` (FFmpeg wrapper) para convertir CUALquier formato a WAV 16kHz mono
+- Se ejecuta automaticamente antes de Whisper y pyannote
+- Archivos WAV temporales se guardan en `audio_uploads/wav_temp/`
+
+## Estructura del acta JSON (generada por Gemini)
+```json
+{
+  "acta_judicial": {
+    "marco_normativo": "Codigo Organico de la Funcion Judicial (COFJ)",
+    "tipo_diligencia": "Audiencia de Juicio Oral",
+    "fecha_registro": "2026-08-20T15:00:00",
+    "unidad_judicial": "Juzgado de Lo Penal",
+    "comparecientes": [
+      {
+        "nombre_identificado": "Nombre del participante",
+        "identificacion_simulada": "1712345678",
+        "calidad_procesal": "demandante/demandado/testigo/etc",
+        "representacion": "Abogado particular/etc"
+      }
+    ],
+    "desarrollo": {
+      "resumen_tecnico_juridico": "Resumen formal del desarrollo",
+      "observaciones_secretariales": "Observaciones adicionales"
+    },
+    "resoluciones_o_acuerdos": [
+      {
+        "codigo_resolucion": "RES-001",
+        "descripcion": "Descripcion de la resolucion"
+      }
+    ]
+  }
+}
+```
+- El campo `content` en la DB almacena este JSON completo
+- El frontend lo muestra en un formulario editable con secciones
+- PUT /api/acts/{id} actualiza el content y recalcula act_type/legal_framework
+
+## Endpoints disponibles
+- POST /api/auth/login - Login y obtener JWT
+- GET /api/expedientes/ - Listar expedientes
+- POST /api/expedientes/ - Crear expediente
+- GET /api/expedientes/{id} - Detalle de expediente (con audiencias)
+- PUT /api/expedientes/{id} - Actualizar expediente
+- DELETE /api/expedientes/{id} - Eliminar expediente (solo admin)
+- POST /api/expedientes/{id}/meetings - Crear audiencia dentro de expediente
+- GET /api/meetings/ - Listar reuniones (todas, incluye sin expediente)
+- POST /api/meetings/ - Crear reunion (puede vincular a expediente via expediente_id)
+- GET /api/meetings/{id} - Detalle de reunion
+- POST /api/meetings/{id}/upload-audio - Subir audio
+- POST /api/meetings/{id}/transcribe - Transcribir audio (~10 min)
+- GET /api/meetings/{id}/audio - Obtener audio + transcripcion
+- PUT /api/meetings/{id}/speaker-labels - Asignar roles a speakers
+- POST /api/acts/generate - Generar acta judicial con Gemini
+- GET /api/acts/meeting/{meeting_id} - Actas de una reunion
+- GET /api/acts/{act_id} - Detalle de acta
+- PUT /api/acts/{act_id} - Actualizar acta (contenido editable)
+- GET /api/acts/{act_id}/export-pdf - Exportar acta a PDF
+- GET /health - Health check
+- GET /docs - Swagger UI (con auth JWT)
+
+## CREDENCIALES DE PRUEBA
+- Usuario: testjudge / test1234 (role: judge)
+
+## API Keys configuradas en .env
+- GOOGLE_API_KEY: AQ.Ab8RN6IhCZuzYu09ZiLm6_rkg8FsRLFo5FbUtFau0c7qV76YAQ (Auth key, formato AQ., funciona con google-genai SDK)
+- HUGGINGFACE_TOKEN: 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 (requiere aceptar en https://huggingface.co/pyannote/speaker-diarization-3.1)
+- SECRET_KEY: cambiar-esta-clave-secreta-en-produccion
+
+## MODELOS DE WHISPER DISPONIBLES
+- base: Rapido (~83s/3min audio), precision basica, ~1GB RAM
+- small: Balance (~3-4min/3min audio), buena precision, ~2GB RAM (ACTUALMENTE EN USO - ya descargado)
+- medium: Preciso (~8-10min/3min audio), muy buena precision, ~5GB RAM (necesita ~1.5GB disco extra)
+- large-v3: Excelente (~15-20min/3min audio CPU), maxima precision, ~10GB RAM (necesita ~3GB disco extra)
+- Nota: En GPU, todos los modelos son significativamente mas rapidos
+- Nota: El modelo se configura en .env con WHISPER_MODEL_SIZE (NO en config.py porque .env lo sobreescribe)
+
+## MODELOS DE GEMINI DISPONIBLES (verificado Ago 2026)
+- gemini-2.0-flash: NO DISPONIBLE (404 para cuentas nuevas)
+- gemini-2.5-flash: NO DISPONIBLE (404 para cuentas nuevas)
+- gemini-3.5-flash: DISPONIBLE pero 503 frecuente (alta demanda)
+- gemini-3.6-flash: DISPONIBLE y estable (RECOMENDADO como default)
+- gemini-3.7-flash: DISPONIBLE
+
+## SISTEMA DE FALLBACK GEMINI
+- Orden de preferencia: gemini-3.6-flash -> gemini-3.7-flash -> gemini-3.5-flash
+- Cada modelo tiene 1 reintento con 5 segundos de delay
+- Si un modelo falla (429, 503, etc.), se intenta el siguiente automaticamente
+- Logs detallados muestran cual modelo funciono y cuales fallaron
+- Configuracion en `app/services/llm_processor.py` -> MODEL_FALLBACK_ORDER
+
+## METRICAS DE CONFIANZA
+- **confidence_score**: Confianza REAL de la transcripcion. Calculada como exp(mean(avg_logprob)) de todos los segmentos. Escala 0-1. Valores tipicos: 0.3-0.7 (mejor = mayor). NO se muestra en UI.
+- **language_probability**: Probabilidad de deteccion del idioma. Modelos mas grandes son mas conservadores. NO se muestra en UI.
+- **avg_logprob** (por segmento): Log-probabilidad promedio de los tokens en ese segmento.
+- **no_speech_prob** (por segmento): Probabilidad de que el segmento no contenga habla.
+- **compression_ratio** (por segmento): Ratio de compresion del texto.
+
+## COMO CONTINUAR
+1. Iniciar backend: `cd backend && .\venv\Scripts\activate; python -m uvicorn app.main:app --reload --port 8000`
+2. Iniciar frontend: `cd frontend && npm run dev`
+3. Abrir http://localhost:3000
+4. Login con testjudge / test1234
+5. Crear expediente (numero de caso, titulo, partes, unidad judicial, juez)
+6. Dentro del expediente, crear audiencias (reconstruccion, alegatos, etc.)
+7. En cada audiencia: subir audio, transcribir, asignar roles, generar acta
+8. Editar el acta directamente en la interfaz (campos de texto editables)
+9. Exportar acta a PDF
+10. Documentacion API: http://localhost:8000/docs (usar boton Authorize con token JWT)
+11. Nota: El Dashboard muestra EXPEDIENTES. Cada expediente tiene sus audiencias
+12. Nota: Meetings sin expediente siguen funcionando (backward compatible via /meetings/new)
+13. Nota: La DB esta limpia. Solo existe el usuario testjudge
+14. Nota: Para cambiar Whisper: editar WHISPER_MODEL_SIZE en .env (NO en config.py)
