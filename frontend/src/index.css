@@ -909,3 +909,281 @@ body {
   font-size: 0.9rem;
   color: #2c5282;
 }
+
+/* ---------- Badges de rol en Navbar ---------- */
+.user-role-badge {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 12px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+.role-admin { background: #febc2e; color: #744210; }
+.role-judge { background: #90cdf4; color: #2a4365; }
+.role-secretary { background: #9ae6b4; color: #22543d; }
+.role-viewer { background: #e2e8f0; color: #4a5568; }
+
+/* ---------- Paginas placeholder (Usuarios / Auditoria) ---------- */
+.placeholder-page {
+  max-width: 720px;
+  margin: 0 auto;
+}
+.placeholder-card {
+  background: white;
+  border: 1px dashed #cbd5e0;
+  border-radius: var(--radius);
+  padding: 1.5rem 2rem;
+  margin-top: 1rem;
+}
+.placeholder-card ul {
+  margin: 0.5rem 0 0 1.25rem;
+  line-height: 1.9;
+}
+
+/* ---------- Validacion de formularios ---------- */
+.field-error {
+  color: #e53e3e;
+  font-size: 0.78rem;
+  margin-top: 0.25rem;
+}
+.form-input-error,
+input.form-input-error,
+select.form-input-error,
+textarea.form-input-error {
+  border-color: #e53e3e !important;
+}
+.form-hint {
+  color: #718096;
+  font-size: 0.72rem;
+  margin-top: 0.25rem;
+}
+
+/* Auditoria */
+.audit-filters {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.audit-filters select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+  background: var(--bg-card);
+  color: var(--text);
+  min-width: 200px;
+}
+
+.audit-filters select:focus {
+  outline: none;
+  border-color: var(--primary-light);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--bg-card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+
+.data-table th {
+  background: var(--primary);
+  color: white;
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.row-expandable {
+  cursor: pointer;
+}
+
+.data-table tbody tr:hover {
+  background: #edf2f7;
+}
+
+.cell-nowrap {
+  white-space: nowrap;
+}
+
+.audit-action {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: white;
+  background: #718096;
+}
+
+.audit-action-create { background: #38a169; }
+.audit-action-read { background: #4299e1; }
+.audit-action-update { background: #d69e2e; }
+.audit-action-delete { background: #e53e3e; }
+.audit-action-login { background: #805ad5; }
+.audit-action-transcribe { background: #319795; }
+.audit-action-generate_acta { background: #d53f8c; }
+.audit-action-export { background: #2b6cb0; }
+
+.audit-details {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  margin-top: 0.75rem;
+  box-shadow: var(--shadow);
+}
+
+.audit-details pre {
+  background: #f7fafc;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.75rem;
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  overflow-x: auto;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.pagination-info {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+/* Gestion de usuarios */
+.users-form-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.users-form-panel h2 {
+  font-size: 1.05rem;
+  color: var(--primary);
+  margin-bottom: 1rem;
+}
+
+.users-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0 1.5rem;
+}
+
+.users-form-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.pill-active {
+  background: #c6f6d5;
+  color: #22543d;
+}
+
+.pill-inactive {
+  background: #fed7d7;
+  color: #742a2a;
+}
+
+.btn-action {
+  background: none;
+  border: none;
+  color: var(--primary-light);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+}
+
+.btn-action:hover {
+  background: #edf2f7;
+}
+
+.btn-action-danger {
+  color: var(--error);
+}
+
+.row-inactive td {
+  opacity: 0.55;
+}
+
+/* Validacion de actas */
+.validation-badge {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.badge-pending {
+  background: #fefcbf;
+  color: #975a16;
+}
+
+.badge-validated {
+  background: #c6f6d5;
+  color: #22543d;
+}
+
+.btn-validate {
+  background: var(--success);
+  color: white;
+  border: none;
+  border-radius: var(--radius);
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-validate:hover {
+  background: #2f855a;
+}
+
+.act-validated {
+  border-left: 4px solid var(--success);
+}
+
+.judge-account {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}

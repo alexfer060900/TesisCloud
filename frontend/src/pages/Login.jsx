@@ -13,9 +13,14 @@ export default function Login() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const uname = username.trim();
+    if (!uname || !password) {
+      setError('Complete usuario y contrasena');
+      return;
+    }
     setLoading(true);
     try {
-      await login(username, password);
+      await login(uname, password);
       navigate('/dashboard');
     } catch (err) {
       setError(err.response?.data?.detail || 'Credenciales incorrectas');

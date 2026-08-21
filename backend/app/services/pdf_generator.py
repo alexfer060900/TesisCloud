@@ -38,13 +38,23 @@ class ActaPDF(FPDF):
         self.ln(2)
 
 
-def generate_acta_pdf(act_content: dict, meeting_info: dict = None) -> bytes:
+def generate_acta_pdf(act_content: dict, meeting_info: dict = None, is_validated: bool = False, validated_by_name: str = None) -> bytes:
     acta = act_content.get("acta_judicial", act_content)
 
     pdf = ActaPDF()
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=20)
     pdf.add_page()
+
+    if is_validated:
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.set_text_color(21, 128, 61)
+        pdf.cell(0, 8, "*** ACTA VALIDADA ***", align="C", new_x="LMARGIN", new_y="NEXT")
+        if validated_by_name:
+            pdf.set_font("Helvetica", "I", 9)
+            pdf.cell(0, 6, f"Validada por: {validated_by_name}", align="C", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_text_color(0, 0, 0)
+        pdf.ln(2)
 
     pdf.set_font("Helvetica", "B", 13)
     title = acta.get("tipo_diligencia", "ACTA JUDICIAL")

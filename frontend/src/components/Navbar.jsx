@@ -21,8 +21,19 @@ export default function Navbar() {
             <Link to="/dashboard" className="navbar-link">
               Expedientes
             </Link>
+            {user.role === 'admin' && (
+              <>
+                <Link to="/usuarios" className="navbar-link">
+                  Usuarios
+                </Link>
+                <Link to="/auditoria" className="navbar-link">
+                  Auditoria
+                </Link>
+              </>
+            )}
             <span className="user-info">
-              {user.full_name} ({user.role})
+              {user.full_name}
+              <span className={`user-role-badge role-${user.role}`}>{user.role}</span>
             </span>
             <button className="btn-logout" onClick={handleLogout}>
               Cerrar Sesion

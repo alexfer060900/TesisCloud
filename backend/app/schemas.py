@@ -13,6 +13,14 @@ class UserCreate(BaseModel):
     role: str = "viewer"
 
 
+class UserUpdate(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=1, max_length=255)
+    email: Optional[EmailStr] = None
+    role: Optional[str] = None
+    is_active: Optional[str] = None
+    password: Optional[str] = Field(None, min_length=6)
+
+
 class UserResponse(BaseModel):
     id: UUID
     username: str
@@ -46,6 +54,7 @@ class ExpedienteCreate(BaseModel):
     defendant: Optional[str] = None
     court_name: Optional[str] = None
     judge_name: Optional[str] = None
+    judge_id: Optional[UUID] = None
     status: str = "abierto"
 
 
@@ -57,6 +66,7 @@ class ExpedienteUpdate(BaseModel):
     defendant: Optional[str] = None
     court_name: Optional[str] = None
     judge_name: Optional[str] = None
+    judge_id: Optional[UUID] = None
     status: Optional[str] = None
 
 
@@ -81,6 +91,8 @@ class ExpedienteResponse(BaseModel):
     defendant: Optional[str]
     court_name: Optional[str]
     judge_name: Optional[str]
+    judge_id: Optional[UUID] = None
+    judge_username: Optional[str] = None
     status: str
     created_by: UUID
     created_at: datetime
@@ -99,6 +111,8 @@ class ExpedienteListResponse(BaseModel):
     defendant: Optional[str]
     court_name: Optional[str]
     judge_name: Optional[str]
+    judge_id: Optional[UUID] = None
+    judge_username: Optional[str] = None
     status: str
     meetings_count: int = 0
     created_at: datetime
@@ -194,6 +208,8 @@ class JudicialActResponse(BaseModel):
     content: dict
     llm_model_used: Optional[str]
     is_validated: str
+    validated_by: Optional[UUID] = None
+    validated_by_name: Optional[str] = None
     created_at: datetime
 
     class Config:

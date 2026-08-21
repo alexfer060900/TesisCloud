@@ -2,14 +2,14 @@ import asyncio
 import logging
 import os
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models import User, Meeting, AudioFile, Transcription, Expediente, UserRole
-from app.schemas import MeetingCreate, MeetingResponse, AudioFileResponse, TranscriptionResponse
+from app.schemas import MeetingCreate, MeetingResponse, AudioFileResponse, TranscriptionResponse, PaginatedResponse
 from app.auth import get_current_user, require_role
 from app.services.transcription import transcribe_audio
 from app.services.diarization import diarize_audio, merge_transcription_with_speakers
@@ -33,20 +33,25 @@ async def create_meeting(
     meeting_data = data.model_dump()
     expediente_id = meeting_data.pop("expediente_id", None)
 
+    if not expediente_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Las audiencias deben crearse dentro de un expediente. Use POST /api/expedientes/{id}/meetings",
+        )
+
     meeting = Meeting(**meeting_data, created_by=current_user.id)
 
-    if expediente_id:
-        result = await db.execute(select(Expediente).where(Expediente.id == expediente_id))
-        expediente = result.scalar_one_or_none()
-        if not expediente:
-            raise HTTPException(status_code=404, detail="Expediente no encontrado")
-        meeting.expediente_id = expediente.id
-        if not meeting.case_number:
-            meeting.case_number = expediente.case_number
-        if not meeting.court_name:
-            meeting.court_name = expediente.court_name
-        if not meeting.judge_name:
-            meeting.judge_name = expediente.judge_name
+    result = await db.execute(select(Expediente).where(Expediente.id == expediente_id))
+    expediente = result.scalar_one_or_none()
+    if not expediente:
+        raise HTTPException(status_code=404, detail="Expediente no encontrado")
+    meeting.expediente_id = expediente.id
+    if not meeting.case_number:
+        meeting.case_number = expediente.case_number
+    if not meeting.court_name:
+        meeting.court_name = expediente.court_name
+    if not meeting.judge_name:
+        meeting.judge_name = expediente.judge_name
 
     db.add(meeting)
     await db.commit()
@@ -54,13 +59,27 @@ async def create_meeting(
     return meeting
 
 
-@router.get("/", response_model=list[MeetingResponse])
+@router.get("/", response_model=PaginatedResponse)
 async def list_meetings(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(select(Meeting).order_by(Meeting.created_at.desc()))
-    return result.scalars().all()
+    total = (await db.execute(select(func.count(Meeting.id)))).scalar_one()
+    result = await db.execute(
+        select(Meeting)
+        .order_by(Meeting.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    meetings = result.scalars().all()
+    return {
+        "items": [MeetingResponse.model_validate(m).model_dump(mode="json") for m in meetings],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
 
 
 @router.get("/{meeting_id}", response_model=MeetingResponse)

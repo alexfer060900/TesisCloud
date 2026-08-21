@@ -39,7 +39,7 @@ class User(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     audits = relationship("AuditLog", back_populates="user")
-    expedientes = relationship("Expediente", back_populates="created_by_user")
+    expedientes = relationship("Expediente", back_populates="created_by_user", foreign_keys="Expediente.created_by")
     meetings = relationship("Meeting", back_populates="created_by_user")
 
 
@@ -55,12 +55,18 @@ class Expediente(Base):
     court_name = Column(String(255), nullable=True)
     judge_name = Column(String(255), nullable=True)
     status = Column(String(50), default="abierto", nullable=False)
+    judge_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
-    created_by_user = relationship("User", back_populates="expedientes")
+    created_by_user = relationship("User", back_populates="expedientes", foreign_keys=[created_by])
+    judge = relationship("User", foreign_keys=[judge_id])
     meetings = relationship("Meeting", back_populates="expediente", cascade="all, delete-orphan")
+
+    @property
+    def judge_username(self):
+        return self.judge.username if self.judge else None
 
 
 class Meeting(Base):
@@ -135,6 +141,11 @@ class JudicialAct(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     meeting = relationship("Meeting", back_populates="acts")
+    validated_by_user = relationship("User", foreign_keys=[validated_by])
+
+    @property
+    def validated_by_name(self):
+        return self.validated_by_user.username if self.validated_by_user else None
 
 
 class AuditLog(Base):

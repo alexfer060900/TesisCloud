@@ -1,0 +1,198 @@
+// ============================================================
+// MODELO DE BASE DE DATOS - Plataforma Judicial (Tesis)
+// Estado REAL implementado (Sesion 6) + mejoras propuestas comentadas
+//
+// Como usarlo:
+//   1. Ir a https://dbdiagram.io -> New Diagram
+//   2. Borrar el contenido del editor y pegar TODO este archivo
+//   3. El diagrama se dibuja automaticamente (exportable a PNG/PDF)
+// ============================================================
+
+Project plataforma_judicial {
+  database_type: 'PostgreSQL'
+  Note: 'Tesis: Plataforma Cloud para transcripcion automatizada y generacion de actas judiciales mediante IA, bajo protocolos de seguridad y privacidad de datos'
+}
+
+Enum rol_usuario {
+  admin      'CRUD total: usuarios, expedientes, auditoria, eliminar expedientes'
+  judge      'Crear expedientes/audiencias, transcribir, generar y editar actas'
+  secretary  'Igual que judge'
+  viewer     'Solo lectura'
+}
+
+Enum accion_auditoria {
+  create
+  read
+  update
+  delete
+  transcribe
+  generate_acta
+  login
+  export
+}
+
+// ------------------------------------------------------------
+// TABLA 1: USUARIOS
+// ------------------------------------------------------------
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+  username varchar(100) [unique, not null]
+  email varchar(255) [unique, not null]
+  hashed_password varchar(255) [not null]
+  full_name varchar(255) [not null]
+  role rol_usuario [not null, default: 'viewer']
+  is_active varchar(10) [default: 'active']
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Note: 'Actores del sistema. Login con username + password (JWT + bcrypt)'
+}
+
+// ------------------------------------------------------------
+// TABLA 2: EXPEDIENTES (caso judicial)
+// ------------------------------------------------------------
+Table expedientes {
+  id uuid [pk]
+  case_number varchar(100) [unique, not null]  'numero de causa, unico'
+  title varchar(500) [not null]
+  description text
+  plaintiff varchar(255)    'demandante'
+  defendant varchar(255)    'demandado'
+  court_name varchar(255)   'unidad judicial'
+  judge_name varchar(255)   'juez de la causa'
+  status varchar(50) [default: 'abierto']
+  created_by uuid [not null]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Note: 'Contenedor principal. 1 expediente -> N audiencias (meetings)'
+}
+
+// ------------------------------------------------------------
+// TABLA 3: MEETINGS / AUDIENCIAS
+// ------------------------------------------------------------
+Table meetings {
+  id uuid [pk]
+  title varchar(500) [not null]           'ej: Audiencia de Reconstruccion de Hechos'
+  description text
+  meeting_date timestamp [not null]
+  case_number varchar(100)                'copia desnormalizada del expediente'
+  court_name varchar(255)
+  judge_name varchar(255)
+  expediente_id uuid                      'nullable: audiencias sin expediente siguen siendo validas (backward compatible)'
+  created_by uuid [not null]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Note: 'Audiencia/diligencia judicial: reconstruccion de hechos, alegatos, sentencia, etc.'
+}
+
+// ------------------------------------------------------------
+// TABLA 4: AUDIOS
+// ------------------------------------------------------------
+Table audio_files {
+  id uuid [pk]
+  meeting_id uuid [not null]
+  original_filename varchar(500) [not null]
+  stored_path varchar(1000) [not null]    'hoy local (audio_uploads/). Futuro cloud: ruta_s3'
+  file_size_bytes varchar(50)
+  duration_seconds varchar(50)
+  mime_type varchar(100)
+  uploaded_at timestamp [default: `now()`]
+
+  Note: 'Audio de la diligencia (M4A/MP3/WAV/etc). Se convierte automaticamente a WAV 16kHz mono antes de procesar'
+}
+
+// ------------------------------------------------------------
+// TABLA 5: TRANSCRIPCIONES (1:1 con audio)
+// ------------------------------------------------------------
+Table transcriptions {
+  id uuid [pk]
+  audio_file_id uuid [unique, not null]       'UNIQUE = relacion 1:1 con audio_files'
+  full_text text [not null]                   'texto completo de la transcripcion'
+  language_detected varchar(10)               'idioma detectado por Whisper (ej: es)'
+  confidence_score varchar(10)                'confianza REAL: exp(mean(avg_logprob)). Escala 0-1'
+  language_probability varchar(10)            'probabilidad del idioma detectado'
+  speakers json                               'speakers ordenados detectados por pyannote (SPEAKER_00, ...)'
+  speaker_labels json                         'roles asignados manualmente: Juez, Defensa, Testigo...'
+  segments json                               'segmentos diarizados: [{inicio, fin, texto, speaker}]'
+  processing_time_seconds varchar(50)         'metrica de tesis: tiempo total del pipeline ASR'
+  whisper_model varchar(100)                  'metrica de tesis: modelo usado (base/small/medium/large-v3)'
+  created_at timestamp [default: `now()`]
+
+  Note: 'Resultado de faster-whisper + pyannote. Segments permite reconstruir la transcripcion diarizada completa'
+}
+
+// ------------------------------------------------------------
+// TABLA 6: ACTAS JUDICIALES
+// ------------------------------------------------------------
+Table judicial_acts {
+  id uuid [pk]
+  meeting_id uuid [not null]              'el acta pertenece a la AUDIENCIA (puede consolidar varios audios)'
+  act_type varchar(255) [not null]        'tipo de diligencia (extraido del JSON)'
+  legal_framework varchar(500)            'marco normativo (extraido del JSON)'
+  content json [not null]                 'acta estructurada COFJ: comparecientes, desarrollo, resoluciones'
+  raw_llm_response text                   'respuesta cruda de Gemini (auditoria del LLM)'
+  llm_model_used varchar(200)             'metrica de tesis: modelo Gemini que genero el acta'
+  is_validated varchar(10) [default: 'false']   'estado de validacion del acta (borrador/aprobada implicito)'
+  validated_by uuid                       'usuario que valido/aprobo el acta'
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Note: 'Generada por Gemini a partir de la transcripcion diarizada. Editable via PUT (con log de auditoria)'
+}
+
+// ------------------------------------------------------------
+// TABLA 7: LOGS DE AUDITORIA
+// ------------------------------------------------------------
+Table audit_logs {
+  id uuid [pk]
+  user_id uuid                            'nullable: acciones anonimas/fallidas tambien se registran'
+  action accion_auditoria [not null]
+  resource_type varchar(100)              'ej: expediente, meeting, acta'
+  resource_id varchar(100)                'id del recurso afectado'
+  details json                            'detalles adicionales de la accion'
+  ip_address varchar(50)
+  user_agent varchar(500)
+  timestamp timestamp [default: `now()`]
+
+  Note: 'Pilar de seguridad de la tesis: quien hizo QUE y CUANDO sobre CUAL recurso'
+}
+
+// ------------------------------------------------------------
+// RELACIONES
+// ------------------------------------------------------------
+Ref: users.id < expedientes.created_by          'un usuario crea N expedientes'
+Ref: users.id < meetings.created_by             'un usuario crea N audiencias'
+Ref: expedientes.id < meetings.expediente_id    'un expediente contiene N audiencias (0..N, nullable)'
+Ref: meetings.id < audio_files.meeting_id       'una audiencia tiene N audios'
+Ref: audio_files.id - transcriptions.audio_file_id '1:1 cada audio tiene una sola transcripcion'
+Ref: meetings.id < judicial_acts.meeting_id     'una audiencia puede tener N versiones/actas'
+Ref: users.id < judicial_acts.validated_by      'quien aprobo el acta'
+Ref: users.id < audit_logs.user_id              'autor de la accion auditada'
+
+// ============================================================
+// MEJORAS PROPUESTAS (del modelado del usuario - NO implementadas aun)
+// Descomenta para visualizarlas en dbdiagram.io
+// ============================================================
+
+// --- Mejora 1: estado explicito del procesamiento de audio ---
+// Agregar columna a audio_files:
+//   estado_transcripcion varchar [default: 'pendiente']
+//   valores sugeridos: pendiente | procesando | transcrito | error
+//   util para reintentos y mostrar progreso real en la UI
+// Agregar columna a audio_files (si se migra storage a nube):
+//   ruta_s3 varchar
+
+// --- Mejora 2: historial de versiones del acta ---
+// Table judicial_act_versions {
+//   id uuid [pk]
+//   judicial_act_id uuid [not null]
+//   version integer [not null]
+//   content json [not null]
+//   changed_by uuid [not null]
+//   change_reason varchar(255)
+//   created_at timestamp [default: `now()`]
+//   Note: 'Cada edicion genera una version nueva (trazabilidad completa del acta)'
+// }
+// Ref: judicial_acts.id < judicial_act_versions.judicial_act_id

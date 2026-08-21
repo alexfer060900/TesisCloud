@@ -102,7 +102,10 @@ async def get_acts_by_meeting(
     current_user: User = Depends(get_current_user),
 ):
     result = await db.execute(
-        select(JudicialAct).where(JudicialAct.meeting_id == meeting_id).order_by(JudicialAct.created_at.desc())
+        select(JudicialAct)
+        .where(JudicialAct.meeting_id == meeting_id)
+        .options(selectinload(JudicialAct.validated_by_user))
+        .order_by(JudicialAct.created_at.desc())
     )
     return result.scalars().all()
 
@@ -113,10 +116,84 @@ async def get_act(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(select(JudicialAct).where(JudicialAct.id == act_id))
+    result = await db.execute(
+        select(JudicialAct)
+        .where(JudicialAct.id == act_id)
+        .options(selectinload(JudicialAct.validated_by_user))
+    )
     act = result.scalar_one_or_none()
     if not act:
         raise HTTPException(status_code=404, detail="Acta no encontrada")
+    return act
+
+
+async def _get_act_with_validator(db: AsyncSession, act_id: str):
+    result = await db.execute(
+        select(JudicialAct)
+        .where(JudicialAct.id == act_id)
+        .options(selectinload(JudicialAct.validated_by_user))
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
+@router.put("/{act_id}/validate", response_model=JudicialActResponse)
+async def validate_act(
+    act_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.JUDGE, UserRole.SECRETARY)),
+):
+    act = await _get_act_with_validator(db, act_id)
+    if not act:
+        raise HTTPException(status_code=404, detail="Acta no encontrada")
+
+    if act.is_validated == "true":
+        raise HTTPException(status_code=409, detail="El acta ya esta validada")
+
+    act.is_validated = "true"
+    act.validated_by = current_user.id
+    await db.commit()
+
+    act = await _get_act_with_validator(db, act_id)
+
+    await log_action(
+        db=db,
+        user_id=str(current_user.id),
+        action=AuditAction.UPDATE,
+        resource_type="judicial_act",
+        resource_id=str(act.id),
+        details={"validation": "validated", "meeting_id": str(act.meeting_id)},
+    )
+    return act
+
+
+@router.put("/{act_id}/revert-validation", response_model=JudicialActResponse)
+async def revert_act_validation(
+    act_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.JUDGE, UserRole.SECRETARY)),
+):
+    act = await _get_act_with_validator(db, act_id)
+    if not act:
+        raise HTTPException(status_code=404, detail="Acta no encontrada")
+
+    if act.is_validated != "true":
+        raise HTTPException(status_code=409, detail="El acta no esta validada")
+
+    act.is_validated = "false"
+    act.validated_by = None
+    await db.commit()
+
+    act = await _get_act_with_validator(db, act_id)
+
+    await log_action(
+        db=db,
+        user_id=str(current_user.id),
+        action=AuditAction.UPDATE,
+        resource_type="judicial_act",
+        resource_id=str(act.id),
+        details={"validation": "reverted", "meeting_id": str(act.meeting_id)},
+    )
     return act
 
 
@@ -132,6 +209,12 @@ async def update_act(
     if not act:
         raise HTTPException(status_code=404, detail="Acta no encontrada")
 
+    if act.is_validated == "true":
+        raise HTTPException(
+            status_code=409,
+            detail="El acta esta VALIDADA y no puede editarse. Un juez o secretario debe revertir la validacion primero",
+        )
+
     act.content = data.content
 
     if "acta_judicial" in data.content:
@@ -139,7 +222,8 @@ async def update_act(
         act.legal_framework = data.content["acta_judicial"].get("marco_normativo", act.legal_framework)
 
     await db.commit()
-    await db.refresh(act)
+
+    act = await _get_act_with_validator(db, act_id)
 
     await log_action(
         db=db,
@@ -160,7 +244,9 @@ async def export_act_pdf(
     current_user: User = Depends(get_current_user),
 ):
     result = await db.execute(
-        select(JudicialAct).where(JudicialAct.id == act_id)
+        select(JudicialAct)
+        .where(JudicialAct.id == act_id)
+        .options(selectinload(JudicialAct.validated_by_user))
     )
     act = result.scalar_one_or_none()
     if not act:
@@ -181,7 +267,12 @@ async def export_act_pdf(
         }
 
     try:
-        pdf_bytes = generate_acta_pdf(act.content, meeting_info)
+        pdf_bytes = generate_acta_pdf(
+            act.content,
+            meeting_info,
+            is_validated=(act.is_validated == "true"),
+            validated_by_name=act.validated_by_user.username if act.validated_by_user else None,
+        )
     except Exception as e:
         logger.error(f"Error generating PDF: {type(e).__name__}: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error al generar PDF: {str(e)}")

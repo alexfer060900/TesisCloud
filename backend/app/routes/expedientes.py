@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
@@ -8,36 +9,55 @@ from app.models import User, Expediente, Meeting, UserRole
 from app.schemas import (
     ExpedienteCreate, ExpedienteUpdate, ExpedienteResponse,
     ExpedienteListResponse, MeetingCreate, MeetingResponse, MeetingBrief,
+    PaginatedResponse,
 )
 from app.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/expedientes", tags=["Expedientes"])
 
 
-@router.get("/", response_model=list[ExpedienteListResponse])
+@router.get("/", response_model=PaginatedResponse)
 async def list_expedientes(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(12, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    total = (await db.execute(select(func.count(Expediente.id)))).scalar_one()
     result = await db.execute(
-        select(Expediente).options(selectinload(Expediente.meetings)).order_by(Expediente.created_at.desc())
+        select(Expediente)
+        .options(selectinload(Expediente.meetings), selectinload(Expediente.judge))
+        .order_by(Expediente.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     )
     expedientes = result.scalars().unique().all()
-    response = []
-    for exp in expedientes:
-        response.append(ExpedienteListResponse(
-            id=exp.id,
-            case_number=exp.case_number,
-            title=exp.title,
-            plaintiff=exp.plaintiff,
-            defendant=exp.defendant,
-            court_name=exp.court_name,
-            judge_name=exp.judge_name,
-            status=exp.status,
-            meetings_count=len(exp.meetings),
-            created_at=exp.created_at,
-        ))
-    return response
+    items = [
+        {
+            "id": exp.id,
+            "case_number": exp.case_number,
+            "title": exp.title,
+            "plaintiff": exp.plaintiff,
+            "defendant": exp.defendant,
+            "court_name": exp.court_name,
+            "judge_name": exp.judge_name,
+            "judge_id": exp.judge_id,
+            "judge_username": exp.judge.username if exp.judge else None,
+            "status": exp.status,
+            "meetings_count": len(exp.meetings),
+            "created_at": exp.created_at,
+        }
+        for exp in expedientes
+    ]
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+async def _validate_judge(db: AsyncSession, judge_id):
+    result = await db.execute(select(User).where(User.id == judge_id))
+    judge_user = result.scalar_one_or_none()
+    if not judge_user or judge_user.role != UserRole.JUDGE:
+        raise HTTPException(status_code=400, detail="El usuario asignado no existe o no tiene rol de juez")
+    return judge_user
 
 
 @router.post("/", response_model=ExpedienteResponse, status_code=201)
@@ -50,12 +70,15 @@ async def create_expediente(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Ya existe un expediente con ese numero de caso")
 
+    if data.judge_id:
+        await _validate_judge(db, data.judge_id)
+
     expediente = Expediente(**data.model_dump(), created_by=current_user.id)
     db.add(expediente)
     await db.commit()
 
     result = await db.execute(
-        select(Expediente).where(Expediente.id == expediente.id).options(selectinload(Expediente.meetings))
+        select(Expediente).where(Expediente.id == expediente.id).options(selectinload(Expediente.meetings), selectinload(Expediente.judge))
     )
     expediente = result.scalar_one()
     return expediente
@@ -68,7 +91,7 @@ async def get_expediente(
     current_user: User = Depends(get_current_user),
 ):
     result = await db.execute(
-        select(Expediente).where(Expediente.id == expediente_id).options(selectinload(Expediente.meetings))
+        select(Expediente).where(Expediente.id == expediente_id).options(selectinload(Expediente.meetings), selectinload(Expediente.judge))
     )
     expediente = result.scalar_one_or_none()
     if not expediente:
@@ -84,7 +107,7 @@ async def update_expediente(
     current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.JUDGE, UserRole.SECRETARY)),
 ):
     result = await db.execute(
-        select(Expediente).where(Expediente.id == expediente_id).options(selectinload(Expediente.meetings))
+        select(Expediente).where(Expediente.id == expediente_id).options(selectinload(Expediente.meetings), selectinload(Expediente.judge))
     )
     expediente = result.scalar_one_or_none()
     if not expediente:
@@ -96,13 +119,16 @@ async def update_expediente(
         if existing.scalar_one_or_none():
             raise HTTPException(status_code=400, detail="Ya existe un expediente con ese numero de caso")
 
+    if "judge_id" in update_data and update_data["judge_id"]:
+        await _validate_judge(db, update_data["judge_id"])
+
     for key, value in update_data.items():
         setattr(expediente, key, value)
 
     await db.commit()
 
     result = await db.execute(
-        select(Expediente).where(Expediente.id == expediente.id).options(selectinload(Expediente.meetings))
+        select(Expediente).where(Expediente.id == expediente.id).options(selectinload(Expediente.meetings), selectinload(Expediente.judge))
     )
     expediente = result.scalar_one()
     return expediente

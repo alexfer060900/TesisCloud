@@ -12,24 +12,50 @@ from app.models import User, UserRole
 settings = get_settings()
 
 
-async def seed_default_user():
+SEED_USERS = [
+    {
+        "username": "admin",
+        "email": "admin@judicial.gob.ec",
+        "password": "admin1234",
+        "full_name": "Administrador del Sistema",
+        "role": UserRole.ADMIN,
+    },
+    {
+        "username": "testjudge",
+        "email": "testjudge@judicial.gob.ec",
+        "password": "test1234",
+        "full_name": "Juez de Prueba",
+        "role": UserRole.JUDGE,
+    },
+    {
+        "username": "secretary",
+        "email": "secretary@judicial.gob.ec",
+        "password": "secret1234",
+        "full_name": "Secretario Judicial de Prueba",
+        "role": UserRole.SECRETARY,
+    },
+]
+
+
+async def seed_default_users():
+    from app.auth import hash_password
     async with async_session() as db:
-        result = await db.execute(select(User).where(User.username == "testjudge"))
-        if result.scalar_one_or_none() is None:
-            from app.auth import hash_password
-            user = User(
-                username="testjudge",
-                email="testjudge@judicial.gob.ec",
-                hashed_password=hash_password("test1234"),
-                full_name="Juez de Prueba",
-                role=UserRole.JUDGE,
-                is_active="active",
-            )
-            db.add(user)
-            await db.commit()
-            print("[SEED] Usuario testjudge/test1234 creado correctamente")
-        else:
-            print("[SEED] Usuario testjudge ya existe, omitiendo")
+        for seed in SEED_USERS:
+            result = await db.execute(select(User).where(User.username == seed["username"]))
+            if result.scalar_one_or_none() is None:
+                user = User(
+                    username=seed["username"],
+                    email=seed["email"],
+                    hashed_password=hash_password(seed["password"]),
+                    full_name=seed["full_name"],
+                    role=seed["role"],
+                    is_active="active",
+                )
+                db.add(user)
+                await db.commit()
+                print(f"[SEED] Usuario {seed['username']}/{seed['password']} ({seed['role'].value}) creado correctamente")
+            else:
+                print(f"[SEED] Usuario {seed['username']} ya existe, omitiendo")
 
 
 async def migrate_add_expediente_id():
@@ -51,12 +77,32 @@ async def migrate_add_expediente_id():
             print("[MIGRATE] Columna expediente_id ya existe")
 
 
+async def migrate_add_judge_id():
+    async with engine.begin() as conn:
+        result = await conn.execute(
+            __import__('sqlalchemy').text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name='expedientes' AND column_name='judge_id'"
+            )
+        )
+        if result.fetchone() is None:
+            await conn.execute(
+                __import__('sqlalchemy').text(
+                    "ALTER TABLE expedientes ADD COLUMN judge_id UUID REFERENCES users(id)"
+                )
+            )
+            print("[MIGRATE] Columna judge_id agregada a expedientes")
+        else:
+            print("[MIGRATE] Columna judge_id ya existe")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     await migrate_add_expediente_id()
-    await seed_default_user()
+    await migrate_add_judge_id()
+    await seed_default_users()
     yield
     await engine.dispose()
 

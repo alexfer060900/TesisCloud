@@ -6,22 +6,29 @@ import { useAuth } from '../context/AuthContext';
 export default function Dashboard() {
   const [expedientes, setExpedientes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const pageSize = 12;
   const { user } = useAuth();
 
   useEffect(() => {
     fetchExpedientes();
-  }, []);
+  }, [page]);
 
   const fetchExpedientes = async () => {
+    setLoading(true);
     try {
-      const response = await api.get('/expedientes/');
-      setExpedientes(response.data);
+      const response = await api.get('/expedientes/', { params: { page, page_size: pageSize } });
+      setExpedientes(response.data.items);
+      setTotal(response.data.total);
     } catch (error) {
       console.error('Error fetching expedientes:', error);
     } finally {
       setLoading(false);
     }
   };
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const formatDate = (dateStr) => {
     return new Date(dateStr).toLocaleDateString('es-EC', {
@@ -60,7 +67,8 @@ export default function Dashboard() {
           </p>
         </div>
       ) : (
-        <div className="meetings-grid">
+        <>
+          <div className="meetings-grid">
           {expedientes.map((exp) => (
             <Link to={`/expedientes/${exp.id}`} key={exp.id} className="meeting-card">
               <div className="expediente-card-header">
@@ -88,7 +96,28 @@ export default function Dashboard() {
               </div>
             </Link>
           ))}
-        </div>
+          </div>
+
+          <div className="pagination">
+            <button
+              className="btn-secondary"
+              disabled={page <= 1 || loading}
+              onClick={() => setPage(page - 1)}
+            >
+              Anterior
+            </button>
+            <span className="pagination-info">
+              Página {page} de {totalPages} — {total} expediente{total !== 1 ? 's' : ''}
+            </span>
+            <button
+              className="btn-secondary"
+              disabled={page >= totalPages || loading}
+              onClick={() => setPage(page + 1)}
+            >
+              Siguiente
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

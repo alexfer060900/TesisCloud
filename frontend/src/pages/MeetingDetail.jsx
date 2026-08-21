@@ -7,6 +7,8 @@ export default function MeetingDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const canManage = user && ['admin', 'judge', 'secretary'].includes(user.role);
+  const canValidate = user && ['judge', 'secretary'].includes(user.role);
   const [meeting, setMeeting] = useState(null);
   const [audioFile, setAudioFile] = useState(null);
   const [transcription, setTranscription] = useState(null);
@@ -65,6 +67,34 @@ export default function MeetingDetail() {
     }
 
     setLoading(false);
+  };
+
+  const handleValidateAct = async (act) => {
+    if (!window.confirm('Validar esta acta? Quedara bloqueada y no podra editarse hasta revertir la validacion.')) return;
+    setError('');
+    setSuccess('');
+    try {
+      const res = await api.put(`/acts/${act.id}/validate`);
+      setActs((prev) => prev.map((a) => (a.id === act.id ? res.data : a)));
+      setSuccess('Acta validada correctamente');
+    } catch (err) {
+      console.error('Error validating act:', err);
+      setError(err.response?.data?.detail || 'Error al validar el acta');
+    }
+  };
+
+  const handleRevertValidation = async (act) => {
+    if (!window.confirm('Revertir la validacion de esta acta? Volvera a estado pendiente y podra editarse.')) return;
+    setError('');
+    setSuccess('');
+    try {
+      const res = await api.put(`/acts/${act.id}/revert-validation`);
+      setActs((prev) => prev.map((a) => (a.id === act.id ? res.data : a)));
+      setSuccess('Validacion revertida. El acta vuelve a estado pendiente');
+    } catch (err) {
+      console.error('Error reverting validation:', err);
+      setError(err.response?.data?.detail || 'Error al revertir la validacion');
+    }
   };
 
   const handleUpload = async (e) => {
@@ -339,7 +369,7 @@ export default function MeetingDetail() {
               <p><strong>Duracion:</strong> {formatDuration(audioFile.duration_seconds)}</p>
             )}
           </div>
-        ) : (
+        ) : canManage ? (
           <div className="upload-section">
             <p>No hay audio subido. Suba un archivo de audio para comenzar.</p>
             <label className="file-input-label">
@@ -355,6 +385,8 @@ export default function MeetingDetail() {
               </span>
             </label>
           </div>
+        ) : (
+          <p className="text-muted">Modo solo lectura: contacte a un juez o secretario para subir el audio.</p>
         )}
       </div>
 
@@ -406,13 +438,15 @@ export default function MeetingDetail() {
                     </div>
                   ))}
                 </div>
-                <button
-                  className="btn-save-labels"
-                  onClick={handleSaveSpeakerLabels}
-                  disabled={savingLabels}
-                >
-                  {savingLabels ? 'Guardando...' : 'Guardar Etiquetas'}
-                </button>
+                {canManage && (
+                  <button
+                    className="btn-save-labels"
+                    onClick={handleSaveSpeakerLabels}
+                    disabled={savingLabels}
+                  >
+                    {savingLabels ? 'Guardando...' : 'Guardar Etiquetas'}
+                  </button>
+                )}
               </div>
             )}
             {transcription.segments && transcription.segments.length > 0 ? (
@@ -448,10 +482,12 @@ export default function MeetingDetail() {
                 El modelo Whisper esta procesando el audio en CPU. Esto puede tardar entre 3 y 10 minutos dependiendo de la duracion del audio.
               </p>
             </div>
-          ) : (
+          ) : canManage ? (
             <button className="btn-primary" onClick={handleTranscribe}>
               Iniciar Transcripcion
             </button>
+          ) : (
+            <p className="text-muted">Modo solo lectura: no puede iniciar la transcripcion.</p>
           )
         ) : (
           <p className="text-muted">Primero debe subir un audio</p>
@@ -461,13 +497,17 @@ export default function MeetingDetail() {
       <div className="workflow-section">
         <h2>3. Generar Acta Judicial</h2>
         {transcription ? (
-          <button
-            className="btn-primary"
-            onClick={handleGenerateAct}
-            disabled={generating}
-          >
-            {generating ? 'Generando acta con Gemini...' : 'Generar Acta Judicial'}
-          </button>
+          canManage ? (
+            <button
+              className="btn-primary"
+              onClick={handleGenerateAct}
+              disabled={generating}
+            >
+              {generating ? 'Generando acta con Gemini...' : 'Generar Acta Judicial'}
+            </button>
+          ) : (
+            <p className="text-muted">Modo solo lectura: no puede generar actas.</p>
+          )
         ) : (
           <p className="text-muted">Primero debe transcribir el audio</p>
         )}
@@ -478,18 +518,23 @@ export default function MeetingDetail() {
           <h2>Actas Generadas</h2>
           {acts.map((act) => {
             const isEditing = editingActId === act.id;
+            const isValidated = act.is_validated === 'true';
             const content = isEditing ? editedContent : act.content;
             const acta = content?.acta_judicial || content || {};
 
             return (
-              <div key={act.id} className="act-card">
+              <div key={act.id} className={`act-card ${isValidated ? 'act-validated' : ''}`}>
                 <div className="act-header">
                   <h3>{act.act_type}</h3>
                   <span className="act-date">{formatDate(act.created_at)}</span>
                 </div>
                 <div className="act-meta">
                   <span>Modelo: {act.llm_model_used || 'N/A'}</span>
-                  <span>Validada: {act.is_validated === 'true' ? 'Si' : 'No'}</span>
+                  <span className={`validation-badge ${isValidated ? 'badge-validated' : 'badge-pending'}`}>
+                    {isValidated
+                      ? `Validada${act.validated_by_name ? ` por ${act.validated_by_name}` : ''}`
+                      : 'Pendiente de validacion'}
+                  </span>
                 </div>
 
                 <div className="act-editable-form">
@@ -655,8 +700,18 @@ export default function MeetingDetail() {
                     </>
                   ) : (
                     <>
-                      {user && (user.role === 'admin' || user.role === 'judge' || user.role === 'secretary') && (
+                      {canManage && !isValidated && (
                         <button className="btn-primary" onClick={() => startEditAct(act)}>Editar Acta</button>
+                      )}
+                      {canValidate && !isValidated && (
+                        <button className="btn-validate" onClick={() => handleValidateAct(act)}>
+                          Validar Acta
+                        </button>
+                      )}
+                      {canValidate && isValidated && (
+                        <button className="btn-secondary" onClick={() => handleRevertValidation(act)}>
+                          Revertir Validacion
+                        </button>
                       )}
                       <button
                         className="btn-secondary"

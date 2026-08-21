@@ -17,12 +17,15 @@ export default function NewMeeting() {
   const [loading, setLoading] = useState(false);
   const [loadingExpediente, setLoadingExpediente] = useState(!!expedienteId);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
 
   useEffect(() => {
-    if (expedienteId) {
-      fetchExpediente();
+    if (!expedienteId) {
+      navigate('/dashboard', { replace: true });
+      return;
     }
-  }, [expedienteId]);
+    fetchExpediente();
+  }, [expedienteId, navigate]);
 
   const fetchExpediente = async () => {
     try {
@@ -44,20 +47,40 @@ export default function NewMeeting() {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
+  };
+
+  const validate = () => {
+    const errs = {};
+    if (!formData.title.trim()) {
+      errs.title = 'El titulo de la audiencia es obligatorio';
+    } else if (formData.title.trim().length < 5) {
+      errs.title = 'El titulo debe tener al menos 5 caracteres';
+    }
+    if (!formData.meeting_date) {
+      errs.meeting_date = 'La fecha y hora de la audiencia es obligatoria';
+    }
+    return errs;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const errs = validate();
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
-      let response;
-      if (expedienteId) {
-        response = await api.post(`/expedientes/${expedienteId}/meetings`, formData);
-      } else {
-        response = await api.post('/meetings/', formData);
-      }
-      navigate(`/meetings/${response.data.id}`);
+      const payload = {
+        ...formData,
+        title: formData.title.trim(),
+        description: formData.description.trim(),
+      };
+      const response = await api.post(`/expedientes/${expedienteId}/meetings`, payload);
+      navigate(`/expedientes/${expedienteId}`);
     } catch (err) {
       setError(err.response?.data?.detail || 'Error al crear audiencia');
     } finally {
@@ -90,22 +113,13 @@ export default function NewMeeting() {
             value={formData.title}
             onChange={handleChange}
             placeholder="Ej: Audiencia de Juicio Oral"
-            required
+            maxLength={500}
+            className={fieldErrors.title ? 'form-input-error' : ''}
           />
+          {fieldErrors.title && (
+            <div className="field-error">{fieldErrors.title}</div>
+          )}
         </div>
-        {!expedienteId && (
-          <div className="form-group">
-            <label htmlFor="case_number">Numero de Caso</label>
-            <input
-              type="text"
-              id="case_number"
-              name="case_number"
-              value={formData.case_number}
-              onChange={handleChange}
-              placeholder="Ej: 2026-001-OD"
-            />
-          </div>
-        )}
         <div className="form-group">
           <label htmlFor="court_name">Unidad Judicial</label>
           <input
@@ -136,8 +150,11 @@ export default function NewMeeting() {
             name="meeting_date"
             value={formData.meeting_date}
             onChange={handleChange}
-            required
+            className={fieldErrors.meeting_date ? 'form-input-error' : ''}
           />
+          {fieldErrors.meeting_date && (
+            <div className="field-error">{fieldErrors.meeting_date}</div>
+          )}
         </div>
         <div className="form-group">
           <label htmlFor="description">Descripcion</label>

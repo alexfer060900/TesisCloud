@@ -7,6 +7,7 @@ export default function ExpedienteDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const canManage = user && ['admin', 'judge', 'secretary'].includes(user.role);
   const [expediente, setExpediente] = useState(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
@@ -118,7 +119,12 @@ export default function ExpedienteDetail() {
         </div>
         <div className="info-item">
           <label>Juez</label>
-          <span>{expediente.judge_name || 'No asignado'}</span>
+          <span>
+            {expediente.judge_name || 'No asignado'}
+            {expediente.judge_username && (
+              <em className="judge-account"> (cuenta: {expediente.judge_username})</em>
+            )}
+          </span>
         </div>
       </div>
 
@@ -135,19 +141,21 @@ export default function ExpedienteDetail() {
       <div className="workflow-section">
         <h2>Acciones</h2>
         <div className="expediente-actions">
-          <div className="status-change-row">
-            <label>Cambiar estado:</label>
-            <select
-              value={expediente.status}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              disabled={updating}
-            >
-              <option value="abierto">Abierto</option>
-              <option value="en proceso">En Proceso</option>
-              <option value="sentenciado">Sentenciado</option>
-              <option value="archivado">Archivado</option>
-            </select>
-          </div>
+          {canManage && (
+            <div className="status-change-row">
+              <label>Cambiar estado:</label>
+              <select
+                value={expediente.status}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                disabled={updating}
+              >
+                <option value="abierto">Abierto</option>
+                <option value="en proceso">En Proceso</option>
+                <option value="sentenciado">Sentenciado</option>
+                <option value="archivado">Archivado</option>
+              </select>
+            </div>
+          )}
           {user && (user.role === 'admin' || user.role === 'judge' || user.role === 'secretary') && (
             <Link to={`/expedientes/${id}/meetings/new`} className="btn-primary">
               + Nueva Audiencia

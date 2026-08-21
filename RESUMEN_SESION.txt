@@ -188,10 +188,10 @@ Estos parches se perdieran si se reinstalan los paquetes:
 12. Expedientes FUNCIONANDO (CRUD completo, vinculacion 1:N con audiencias, backward compatible)
 13. Frontend FUNCIONANDO (Login, Dashboard expedientes, ExpedienteDetail, MeetingDetail con diarizacion + acta editable)
 14. DB LIMPIA (sin datos, solo usuario testjudge)
-15. PENDIENTE: Validacion de formularios (numero de caso formato, campos obligatorios)
-16. PENDIENTE: Paginacion
-17. PENDIENTE: Pagina de auditoria (quien hizo que y cuando)
-18. PENDIENTE: CRUD de usuarios (solo admin)
+15. HECHO (Sesion 7): Validacion de formularios (campos obligatorios, longitudes, trim, errores por campo)
+16. HECHO (Sesion 9): Paginacion en listados - expedientes y meetings con page/page_size/total; Dashboard con controles Anterior/Siguiente (12 por pagina)
+17. HECHO (Sesion 8): Pagina de auditoria completa - tabla + filtros (usuario/accion/recurso) + paginacion + detalles expandibles; backend GET /api/audit reescrito con filtros + total + username
+18. HECHO (Sesion 8): CRUD usuarios completo - backend PUT/DELETE /api/auth/users/{id} + frontend pagina real (crear/editar/desactivar/reset password/eliminar)
 19. PENDIENTE: Optimizar pipeline para GPU cuando este disponible
 20. PENDIENTE: Upgrade a Whisper medium o large-v3 cuando haya mas espacio en disco
 
@@ -264,15 +264,22 @@ Frontend:
 - PUT /api/acts/{id} actualiza el content y recalcula act_type/legal_framework
 
 ## Endpoints disponibles
-- POST /api/auth/login - Login y obtener JWT
-- GET /api/expedientes/ - Listar expedientes
-- POST /api/expedientes/ - Crear expediente
-- GET /api/expedientes/{id} - Detalle de expediente (con audiencias)
-- PUT /api/expedientes/{id} - Actualizar expediente
+- POST /api/auth/login - Login y obtener JWT (Sesion 8: registra log de auditoria LOGIN con IP)
+- GET /api/auth/judges - Lista de jueces activos (admin/judge/secretary; para asignar juez a expediente)
+- POST /api/auth/register - Crear usuario (SOLO admin, Sesion 7+)
+- GET /api/auth/users - Listar usuarios (solo admin, ordenados por fecha creacion)
+- PUT /api/auth/users/{id} - Editar usuario: full_name/email/role/is_active/password opcional (Sesion 8; protege contra auto-desactivacion/auto-degradacion)
+- DELETE /api/auth/users/{id} - Eliminar usuario (Sesion 8; desvincula sus logs de auditoria; 409 si tiene expedientes/audiencias asociadas)
+- PUT /api/acts/{id}/validate - Validar acta (SOLO judge/secretary - Sesion 9; admin EXCLUIDO por regla de negocio; bloquea edicion)
+- PUT /api/acts/{id}/revert-validation - Revertir validacion (judge/secretary)
+- GET /api/expedientes/ - Listar expedientes (Sesion 9: PAGINADO {items,total,page,page_size}, default 12/pag, max 100)
+- POST /api/expedientes/ - Crear expediente (acepta judge_id para asignar juez responsable)
+- GET /api/expedientes/{id} - Detalle de expediente (con audiencias + judge_username)
+- PUT /api/expedientes/{id} - Actualizar expediente (acepta judge_id)
 - DELETE /api/expedientes/{id} - Eliminar expediente (solo admin)
 - POST /api/expedientes/{id}/meetings - Crear audiencia dentro de expediente
-- GET /api/meetings/ - Listar reuniones (todas, incluye sin expediente)
-- POST /api/meetings/ - Crear reunion (puede vincular a expediente via expediente_id)
+- GET /api/meetings/ - Listar reuniones (Sesion 9: PAGINADO {items,total,page,page_size}, default 20/pag)
+- POST /api/meetings/ - Crear reunion (Sesion 9: REQUIERE expediente_id, si falta devuelve 400 - ya no existen audiencias huerfanas)
 - GET /api/meetings/{id} - Detalle de reunion
 - POST /api/meetings/{id}/upload-audio - Subir audio
 - POST /api/meetings/{id}/transcribe - Transcribir audio (~10 min)
@@ -283,15 +290,18 @@ Frontend:
 - GET /api/acts/{act_id} - Detalle de acta
 - PUT /api/acts/{act_id} - Actualizar acta (contenido editable)
 - GET /api/acts/{act_id}/export-pdf - Exportar acta a PDF
+- GET /api/audit/ - Logs de auditoria (SOLO admin; Sesion 8: paginado con total + filtros user_id/action/resource_type; cada item incluye username)
 - GET /health - Health check
 - GET /docs - Swagger UI (con auth JWT)
 
-## CREDENCIALES DE PRUEBA
+## CREDENCIALES DE PRUEBA (seed automatico en main.py - lista SEED_USERS)
+- Usuario: admin / admin1234 (role: admin)
 - Usuario: testjudge / test1234 (role: judge)
+- Usuario: secretary / secret1234 (role: secretary)
 
-## API Keys configuradas en .env
-- GOOGLE_API_KEY: AQ.Ab8RN6IhCZuzYu09ZiLm6_rkg8FsRLFo5FbUtFau0c7qV76YAQ (Auth key, formato AQ., funciona con google-genai SDK)
-- HUGGINGFACE_TOKEN: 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 (requiere aceptar en https://huggingface.co/pyannote/speaker-diarization-3.1)
+## API Keys configuradas en .env (VALORES CENSURADOS - ver .env local)
+- GOOGLE_API_KEY: [CENSURADA - solo en .env local]
+- HUGGINGFACE_TOKEN: [CENSURADO - solo en .env local]
 - SECRET_KEY: cambiar-esta-clave-secreta-en-produccion
 
 ## MODELOS DE WHISPER DISPONIBLES
@@ -338,3 +348,345 @@ Frontend:
 12. Nota: Meetings sin expediente siguen funcionando (backward compatible via /meetings/new)
 13. Nota: La DB esta limpia. Solo existe el usuario testjudge
 14. Nota: Para cambiar Whisper: editar WHISPER_MODEL_SIZE en .env (NO en config.py)
+
+============================================================
+SESION 7 - Respaldo GitHub + Modelo DB documentado + Plan Pre-Cloud
+============================================================
+
+## RESPALDO EN GITHUB (HECHO)
+- Repo: https://github.com/alexfer060900/TesisCloud.git (rama main)
+- Commit inicial e051206: 50 archivos, 10,094 lineas (solo codigo fuente)
+- NO subido (protegido por .gitignore): .env (API keys), venv/ (2.5GB), node_modules/, audios
+- .gitignore actualizado: node_modules/, dist/, build/, **/audio_uploads/*, wav_temp/, *.wav/*.mp3/*.m4a
+- .env.example creado en raiz (plantilla SIN valores reales, copiar a .env y llenar)
+- Git local es v2.21 (2019): el login por navegador del Credential Manager FALLA contra GitHub actual
+  -> Solucion practica: PAT clasico (scope repo) pegado temporalmente en remote URL, luego restaurada URL limpia
+  -> Alternativa de fondo: actualizar Git for Windows
+- Para futuros backups: pedir nuevo PAT y repetir push (o instalar GitHub CLI)
+
+## MODELO DE BASE DE DATOS DOCUMENTADO (NUEVO)
+- Archivo: modelo_base_datos.dbml en raiz del proyecto
+- Uso: pegar contenido en https://dbdiagram.io -> dibuja el diagrama automaticamente (exportable PNG/PDF para tesis)
+- Contiene las 7 tablas REALES con todas sus columnas + enums rol_usuario y accion_auditoria + 8 relaciones con notas explicativas
+- Relacion clave documentada: acta -> AUDIENCIA (meeting_id), NO acta -> audio directo
+- Mejoras propuestas comentadas al final del archivo (descomentar para visualizar):
+  * audio_files.estado_transcripcion (pendiente/procesando/transcrito/error)
+  * audio_files.ruta_s3 (storage en nube)
+  * tabla judicial_act_versions (historial de versiones del acta con changed_by)
+- HALLAZGO: judicial_acts YA tiene is_validated + validated_by (equivale a estado/aprobado_por propuesto; la UI todavia no los usa)
+
+## RBAC - ESTADO REAL VERIFICADO EN CODIGO (SESION 7)
+- auth.py linea 60: factory require_role(*roles) aplicada en TODOS los endpoints
+- Protecciones activas (retornan 403 si no cumple):
+  * GET /api/auth/users -> solo ADMIN
+  * GET logs de auditoria -> solo ADMIN
+  * DELETE expediente -> solo ADMIN
+  * crear/editar expedientes, meetings, transcribir, generar actas -> ADMIN/JUDGE/SECRETARY (viewer bloqueado)
+- CONCLUSION: un judge YA NO puede acceder al CRUD de usuarios ni auditoria via API
+
+## VULNERABILIDAD DEL REGISTRO PUBLICO (CORREGIDA EN SESION 7)
+- POST /api/auth/register permitia auto-registro con cualquier rol (incluido admin)
+  enviando {"role":"admin"} en el body sin autenticacion
+- FIX APLICADO: endpoint restringido a require_role(ADMIN) en auth.py
+  + ahora registra AuditLog (CREATE/user) con quien creo la cuenta
+- IMPORTANTE: el frontend NUNCA uso este endpoint (no existe pagina de registro), cero impacto visual
+- VERIFICADO EN VIVO: registro anonimo -> 403 | login testjudge -> 200 OK | judge listando usuarios -> 403
+- NOTA para CRUD usuarios: el admin creara usuarios via este endpoint o los nuevos endpoints del plan
+
+## PLAN PRE-CLOUD (PRIORIDADES ACORDADAS)
+1. Validacion de formularios (~1-2h) - frontend: formatos, campos obligatorios
+2. Pagina de auditoria (~2-3h) - backend GET YA EXISTE (admin-only); es casi todo frontend (tabla + filtros)
+3. CRUD usuarios completo (~2h) - backend: solo existe GET /users, faltan POST/PUT/DELETE;
+   frontend: pagina admin + ocultar items de menu segun rol
+4. FIX registro publico sin control (ver vulnerabilidad arriba)
+5. Guards de rutas por rol en React + Navbar condicional
+
+## ANALISIS PRE-CLOUD (SESION 7)
+ARGUMENTOS A FAVOR (base solida):
+- Pipeline E2E funcionando (audio->transcripcion->acta->PDF)
+- Seguridad basica implementada: JWT + bcrypt + roles + logs de auditoria
+- Arquitectura modular (services/ separados) facilita contenerizar
+- docker-compose con PostgreSQL existente
+- Respaldo en GitHub + .env.example
+
+BLOQUEANTES CRITICOS (en orden recomendado):
+1. Parches site-packages (pyannote/speechbrain) NO estan en requirements.txt
+   -> un contenedor construido desde cero FALLARIA. Resolver con versiones fijadas/fork propio
+2. Almacenamiento local efimero (audio_uploads/) -> migrar a S3/blob storage o volumen persistente
+3. Whisper+pyannote (~10 min/audio CPU) corren en proceso web FastAPI
+   -> necesita cola de tareas (Celery/arq) con workers separados
+4. Migraciones improvisadas (create_all + parche manual expediente_id en main.py) -> Alembic real
+5. Secrets: SECRET_KEY placeholder, API keys personales -> variables del proveedor / secret manager
+
+IMPORTANTES:
+6. Build de produccion frontend + nginx + HTTPS (Vite dev server no sirve para prod)
+7. backend/tests/ VACIO: cero tests automatizados antes de deploy
+8. Rate limiting + validacion estricta de uploads (tamano/mime)
+9. Observabilidad: logs estructurados + monitoreo
+
+DESEABLES (valoran la tesis):
+10. Cumplimiento LOPDP Ecuador: cifrado en transito/reposo, politicas de retencion de datos judiciales
+11. CI/CD con GitHub Actions (aprovechando el repo ya creado)
+12. Backup/recovery de la base de datos
+
+ORDEN RECOMENDADO: 1->4 primero (reproducibilidad y datos), luego 2-3 (storage y colas),
+resto en paralelo. El punto 1 de bloqueantes es el UNICO que impide desplegar hoy mismo.
+
+============================================================
+SESION 7 (CONTINUACION) - Seed multi-rol + Roles en Frontend + Validaciones
+============================================================
+
+## SEED MULTI-USUARIO (main.py)
+- Reemplazado seed_default_user() por lista SEED_USERS + seed_default_users()
+- Crea 3 usuarios al iniciar si no existen: admin/admin1234 (admin),
+  testjudge/test1234 (judge), secretary/secret1234 (secretary)
+- Idempotente: los que ya existen se omiten (no rompe DB existente)
+- VERIFICADO EN VIVO: 3 logins OK + admin lista 3 usuarios via GET /api/auth/users
+
+## SEPARACION DE ROLES EN FRONTEND (Sesion 7)
+- App.jsx: nuevo componente RoleRoute({roles}) - redirige a /dashboard si el rol no esta autorizado
+  * /expedientes/new, /meetings/new -> solo admin/judge/secretary (viewer bloqueado)
+  * /usuarios, /auditoria -> SOLO admin
+- Navbar.jsx: enlaces "Usuarios" y "Auditoria" visibles SOLO para admin
+  + badge de rol con color por rol (.user-role-badge .role-admin/.role-judge/.role-secretary/.role-viewer)
+- Nuevas paginas stub (placeholder): UsersPage.jsx (/usuarios) y AuditPage.jsx (/auditoria)
+- MeetingDetail.jsx: const canManage = admin/judge/secretary; viewer ya NO ve botones de:
+  subir audio, guardar etiquetas de speakers, iniciar transcripcion, generar acta
+  (ve mensajes "Modo solo lectura" en su lugar)
+- ExpedienteDetail.jsx: viewer ya NO ve el selector "Cambiar estado"
+- Dashboard.jsx ya ocultaba "+ Nuevo Expediente" al viewer (hecho antes)
+- Defensa en profundidad: backend 403 + frontend oculta (ambos coinciden)
+
+## VALIDACIONES DE FORMULARIOS (Sesion 7)
+- NewExpediente.jsx:
+  * case_number: obligatorio, min 4 caracteres, maxLength 100, hint de formato (anio-numero-origen)
+  * title: obligatorio, min 5 caracteres, maxLength 500
+  * errores por campo (.field-error rojo bajo el input, borde .form-input-error)
+  * trim de espacios en case_number/title/description antes de enviar
+  * el error se limpia al escribir en el campo
+- NewMeeting.jsx:
+  * title: obligatorio, min 5 caracteres, maxLength 500
+  * meeting_date: obligatoria
+  * mismo sistema de errores por campo + trim
+- Login.jsx: trim anti-espacios en usuario, mensaje si falta algun campo
+- index.css: estilos nuevos .field-error, .form-input-error, .form-hint,
+  badges de rol, .placeholder-page/.placeholder-card
+- VERIFICADO: npm run build compila sin errores (98 modulos)
+
+## LECCION TECNICA SESION 7 (Windows + uvicorn)
+- Al detener uvicorn iniciado con Start-Process, puede quedar un worker huerfano
+  (multiprocessing.spawn) heredando el socket del puerto 8000
+- netstat muestra el PID del padre MUERTO como dueno del puerto; el proceso real
+  es un python -c "from multiprocessing.spawn import spawn_main..." con parent_pid=<muerto>
+- Solucion: matar ese worker (Stop-Process) o identificarlo porque su CommandLine
+  contiene "multiprocessing-fork" (no contiene la palabra uvicorn)
+
+============================================================
+SESION 8 - Pagina de Auditoria + CRUD Usuarios (completados)
+===========================================================
+
+## PAGINA DE AUDITORIA (/auditoria, solo admin) - HECHO
+### Backend (app/routes/audit.py reescrito)
+- GET /api/audit/ ahora retorna PaginatedResponse {items, total, page, page_size}
+- Filtros opcionales: user_id (UUID), action (enum AuditAction), resource_type
+- Cada item incluye username via selectinload(AuditLog.user) (evita MissingGreenlet)
+- Conteo total con select(func.count()) respetando los mismos filtros
+- page_size limitado a 200 max; page >= 1 validado
+
+### Login ahora se audita (app/routes/auth.py)
+- POST /login crea AuditLog(action=LOGIN) con IP del cliente y username en details
+- Solo logins EXITOSOS se registran (los fallidos no)
+
+### Frontend (frontend/src/pages/AuditPage.jsx reescrito)
+- Tabla: fecha/hora (es-EC), usuario, accion (badge de color por tipo), recurso, IP
+- Filtros: dropdown de usuarios (via GET /auth/users), dropdown de acciones,
+  dropdown de tipos de recurso; cambiar filtro resetea a pagina 1
+- Filas clickeables muestran details JSON expandible debajo de la tabla
+- Paginacion Anterior/Siguiente con "Pagina X de Y - N registros"
+- Boton Actualizar para recargar manualmente
+
+## CRUD USUARIOS (/usuarios, solo admin) - HECHO
+### Backend (app/routes/auth.py + schemas.py)
+- Nuevo schema UserUpdate(full_name, email, role, is_active, password - todos opcionales)
+- PUT /api/auth/users/{id}:
+  * email unico verificado antes de cambiar (400 si duplicado)
+  * rol validado contra enum UserRole (400 si invalido)
+  * PROTECCIONES: admin no puede quitarse su propio rol admin ni desactivarse a si mismo (400)
+  * password opcional -> hash_password + marca password_reset en auditoria
+  * registra AuditLog UPDATE con dict changes detallado
+- DELETE /api/auth/users/{id}:
+  * No permite auto-eliminacion (400)
+  * PRIMERO desvincula audit_logs (UPDATE ... SET user_id=NULL) porque la tabla real NO tiene FK
+  * Si IntegrityError (expedientes/meetings creados por el usuario) -> 409 sugiriendo desactivar
+  * Registra AuditLog DELETE con username preservado en details
+- GET /users ahora ordena por created_at
+
+### Frontend (frontend/src/pages/UsersPage.jsx reescrito)
+- Tabla: usuario, nombre, email, badge de rol (.user-role-badge), estado (.status-pill),
+  fecha creacion, acciones por fila (Editar / Desactivar-Activar / Eliminar)
+- Formulario panel superior para crear/editar (grid responsive .users-form-grid):
+  * crear: username/email/full_name/role/password obligatorios con validacion
+    (username>=3, password>=6, email formato regex, nombre no vacio, errores por campo)
+  * editar: username bloqueado, password opcional ("Dejar vacio para no cambiar")
+- Desactivar/Activar con confirm(); Eliminar con confirm() advirtiendo que los logs
+  se conservan sin usuario asociado; fila inactiva se ve atenuada (.row-inactive)
+- Errores del servidor (ej. 409, email duplicado) se muestran en el formulario o arriba
+
+## HALLAZGOS SESION 8 (importantes para el deploy cloud)
+1. audit_logs.user_id NO tiene FK en la BD real (tabla creada antes del modelo actual;
+   create_all() nunca altera tablas existentes). El DELETE de usuarios funciono sin error
+   dejando logs huerfanos. Mitigado en codigo (desvinculacion explicita). Para Alembic:
+   recrear la constraint.
+2. Vite dev server escucha SOLO IPv6 [::1]:3000 -> http://localhost:3000 funciona pero
+   http://127.0.0.1:3000 NO. No es un bug: usar localhost en el navegador.
+3. Tras editar archivos backend, esperar ~5s antes de probar: uvicorn --reload reinicia
+   y las peticiones intermedias se quedan colgadas hasta timeout.
+
+## VERIFICADO EN VIVO (Sesion 8, via API y proxy vite)
+- Auditoria: total correcto, filtro action=login OK, username presente, IP capturada
+- CRUD: crear->editar(rol+estado)->reset password->login con nueva clave->eliminar OK
+- Auto-protecciones x3 rechazadas con 400; login con cuenta inactive rechazado 403
+- Todo el ciclo probado TAMBIEN atravesando el proxy de vite (http://localhost:3000/api/...)
+- npm run build compila sin errores (98 modulos)
+
+## Archivos modificados en Sesion 8
+Backend:
+- app/routes/audit.py - GET reescrito: paginacion+total, filtros, username, selectinload
+- app/routes/auth.py - login audita LOGIN+IP; PUT/DELETE users con protecciones y auditoria
+Frontend:
+- src/pages/AuditPage.jsx - pagina completa (tabla+filtros+paginacion+detalles)
+- src/pages/UsersPage.jsx - pagina completa (tabla+form crear/editar+acciones)
+- src/index.css - estilos: .audit-filters, .data-table, .audit-action-*, .audit-details,
+  .pagination, .users-form-panel, .users-form-grid, .status-pill/.pill-*, .btn-action*,
+  .row-inactive, .cell-nowrap
+
+============================================================
+SESION 9 - Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Actas
+===========================================================
+
+## DECISIONES DE NEGOCIO ACORDADAS (Sesion 9)
+- Toda audiencia nace DENTRO de un expediente (se elimino el flujo suelto /meetings/new
+  que era reliquia de sesiones 1-5; nadie lo usaba y la BD no tenia datos huerfanos)
+- Validacion de actas: POR AHORA judge Y secretary pueden validar/revertir
+  (temporal hasta confirmar con jueces reales el flujo); admin NO puede validar
+  (admin solo gestiona usuarios y auditoria). Cuando se confirme, restringir a juez
+  asignado usando expediente.judge_id
+- El campo judge_id del expediente documenta al juez responsable del caso
+  (para tesis y para futura restriccion del flujo)
+
+## PAGINACION (HECHO)
+### Backend
+- GET /api/expedientes/ -> PaginatedResponse {items,total,page,page_size}; default 12/pag, max 100
+  * total con select(func.count()); offset/limit en query; selectinload meetings+judge
+- GET /api/meetings/ -> mismo patron, default 20/pag
+### Frontend
+- Dashboard.jsx: pagina/pageSize=12/total; controles Anterior/Siguiente (.pagination);
+  muestra "Pagina X de Y - N expedientes"; deshabilita botones en extremos/carga
+
+## CIERRE DEL FLUJO HUERFANO (HECHO)
+- App.jsx: eliminada ruta /meetings/new (queda solo /expedientes/:id/meetings/new)
+- NewMeeting.jsx: sin expedienteId -> redirect a /dashboard; POST siempre a
+  /expedientes/{id}/meetings; quitado campo case_number manual; al crear navega al expediente
+- Backend create_meeting: si expediente_id falta -> 400 "Las audiencias deben crearse
+  dentro de un expediente"
+
+## JUEZ RESPONSABLE EN EXPEDIENTES (HECHO)
+### Migracion (main.py)
+- migrate_add_judge_id(): ALTER TABLE expedientes ADD COLUMN judge_id UUID REFERENCES users(id)
+- Patron identico a migrate_add_expediente_id(); idempotente
+### Modelo/schemas/rutas
+- Expediente.judge_id + relationship judge (foreign_keys=[judge_id]) + property judge_username
+- ExpedienteCreate/Update aceptan judge_id; _validate_judge() verifica que exista y role==JUDGE (400 si no)
+- GET expedientes incluye judge_id/judge_username; detalle tambien
+- Nuevo endpoint GET /api/auth/judges: id/username/full_name de users activos con rol judge,
+  ordenados por nombre; accesible a admin/judge/secretary (secretary necesita listar jueces
+  para asignarlos y NO puede usar GET /users que es admin-only)
+### Frontend
+- NewExpediente.jsx: dropdown "Juez Responsable" (GET /auth/judges) que autocompleta judge_name;
+  sigue pudiendose escribir judge_name manual (texto libre del documento)
+- ExpedienteDetail.jsx: muestra "(cuenta: username)" junto al juez cuando esta vinculado
+
+## VALIDACION DE ACTAS (HECHO)
+### Modelo/schemas
+- JudicialAct ya tenia is_validated (String 'true'/'false') y validated_by; agregado:
+  * relationship validated_by_user = relationship("User", foreign_keys=[validated_by])
+  * property validated_by_name
+- JudicialActResponse: + validated_by, validated_by_name
+### Endpoints (acts.py)
+- PUT /api/acts/{id}/validate: require_role(JUDGE, SECRETARY) - admin queda EXCLUIDO (403);
+  404 si no existe; 409 si ya validada; setea is_validated='true' + validated_by=user.id;
+  audita con details {"validation":"validated"}
+- PUT /api/acts/{id}/revert-validation: mismos roles; 409 si no estaba validada;
+  deja is_validated='false' y validated_by=None; audita {"validation":"reverted"}
+- PUT /api/acts/{id} (editar contenido): ahora devuelve 409 si is_validated=='true'
+  ("El acta esta VALIDADA...") - bloqueo real de edicion post-validacion
+- Queries de actas usan _get_act_with_validator() con selectinload(validated_by_user)
+  + execution_options(populate_existing=True) para refrescar la relacion tras commit
+### PDF (pdf_generator.py)
+- generate_acta_pdf(act_content, meeting_info, is_validated=False, validated_by_name=None)
+- Si validada: cabecera verde "*** ACTA VALIDADA ***" + linea "Validada por: <username>"
+- export_act_pdf pasa is_validated y validated_by_name
+### Frontend (MeetingDetail.jsx)
+- canValidate = role judge o secretary
+- Badge por acta: "Pendiente de validacion" (amarillo .badge-pending) /
+  "Validada por X" (verde .badge-validated); card validada con borde verde (.act-validated)
+- Botones: "Validar Acta" (verde, con confirm) cuando pendiente; "Revertir Validacion"
+  cuando validada; "Editar Acta" OCULTO cuando validada (coherente con 409 del backend)
+
+## BUG CRITICO ENCONTRADO Y RESUELTO (SESION 9) - AmbiguousForeignKeysError
+- Al agregar judge_id (2a FK entre expedientes y users), SQLAlchemy no puede determinar
+  el join automatico de las relationships viejas User.expedientes / Expediente.created_by_user
+- SINTOMA TRAICIONERO: uvicorn --reload deja el puerto abierto aunque el arranque falle ->
+  health check y TODAS las peticiones quedan COLGADAS sin respuesta (parecia lock de BD)
+- FIX: especificar FK explicita en ambos lados:
+  * User.expedientes = relationship(..., foreign_keys="Expediente.created_by")
+  * Expediente.created_by_user = relationship(..., foreign_keys=[created_by])
+- LECCION: ante colgado general del backend tras cambiar models.py, revisar el LOG de
+  uvicorn (no solo health); "Application startup failed. Exiting." aparece en log
+- Por eso ahora uvicorn se inicia redirigiendo salida a
+  %TEMP%\opencode\uvicorn_session9.log para poder diagnosticar
+
+## OTRAS LECCIONES SESION 9
+- Tras editar archivos backend, --reload tarda varios segundos; probar antes = respuestas
+  con codigo VIEJO (dio sintoma de "relacion desfasada una transaccion" fantasma)
+- populate_existing=True necesario al reconsultar el mismo objeto en la misma session
+  si se quiere refrescar relaciones ya cargadas (expire_on_commit=False en este proyecto)
+- El texto dentro de un PDF generado con fpdf2 esta comprimido: buscar texto crudo en los
+  bytes NO funciona; hay inflar los streams (zlib) para verificar contenido
+
+## VERIFICADO EN VIVO (SESION 9, via API)
+1. Paginacion expedientes: {total,items,page,page_size} correcto
+2. Audiencia sin expediente -> 400 rechazada
+3. GET /auth/judges funciona para secretary (ve testjudge, noobmaster69)
+4. Secretaria crea expediente asignando juez -> judge_username=testjudge visible en lista
+5. Secretaria valida acta -> is_validated=true, validated_by_name=testjudge
+6. Editar acta validada -> 409 (bloqueada)
+7. Admin intenta revertir -> 403 (excluido de validaciones)
+8. Juez revierte -> false/null; doble validacion -> 409
+9. PDF de acta validada contiene marca ACTA VALIDADA + "Validada por:" (verificado
+   descomprimiendo streams zlib); PDF sin validar no la contiene
+10. npm run build compila sin errores; expediente de prueba TEST-SESION9-001 eliminado
+
+## Archivos modificados en Sesion 9
+Backend:
+- app/models.py - Expediente.judge_id + judge + created_by_user(fk explicita);
+  User.expedientes(fk explicita); JudicialAct.validated_by_user + validated_by_name
+- app/schemas.py - ExpedienteCreate/Update(+judge_id); ExpedienteResponse/List(+judge_id,
+  judge_username); JudicialActResponse(+validated_by,+validated_by_name); UserUpdate(S8)
+- app/routes/expedientes.py - paginacion; _validate_judge(); selectinload judge en 3 rutas
+- app/routes/meetings.py - paginacion list_meetings; create_meeting exige expediente_id
+- app/routes/auth.py - nuevo GET /judges
+- app/routes/acts.py - validate/revert-validation; bloqueo 409 edicion; _get_act_with_validator
+  (populate_existing); export-pdf pasa datos de validacion
+- app/services/pdf_generator.py - firma nueva + marca ACTA VALIDADA
+- app/main.py - migrate_add_judge_id()
+Frontend:
+- src/App.jsx - ruta /meetings/new eliminada
+- src/pages/Dashboard.jsx - paginacion completa
+- src/pages/NewMeeting.jsx - exige expedienteId (redirect), simplificado
+- src/pages/NewExpediente.jsx - selector Juez Responsable + autocompletado
+- src/pages/ExpedienteDetail.jsx - muestra cuenta del juez
+- src/pages/MeetingDetail.jsx - canValidate, handleValidateAct/handleRevertValidation,
+  badges de estado, botones condicionales, ocultar editar si validada
+- src/index.css - .validation-badge,.badge-pending,.badge-validated,.btn-validate,
+  .act-validated,.judge-account

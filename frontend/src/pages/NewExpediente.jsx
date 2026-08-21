@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/api';
 
 export default function NewExpediente() {
   const navigate = useNavigate();
+  const [judges, setJudges] = useState([]);
   const [formData, setFormData] = useState({
     case_number: '',
     title: '',
@@ -12,22 +13,74 @@ export default function NewExpediente() {
     defendant: '',
     court_name: '',
     judge_name: '',
+    judge_id: '',
     status: 'abierto',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  useEffect(() => {
+    const fetchJudges = async () => {
+      try {
+        const response = await api.get('/auth/judges');
+        setJudges(response.data);
+      } catch (err) {
+        console.error('Error fetching judges:', err);
+      }
+    };
+    fetchJudges();
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
+  };
+
+  const handleJudgeChange = (e) => {
+    const judgeId = e.target.value;
+    const selected = judges.find((j) => j.id === judgeId);
+    setFormData((prev) => ({
+      ...prev,
+      judge_id: judgeId,
+      judge_name: selected ? selected.full_name : '',
+    }));
+  };
+
+  const validate = () => {
+    const errs = {};
+    if (!formData.case_number.trim()) {
+      errs.case_number = 'El numero de expediente es obligatorio';
+    } else if (formData.case_number.trim().length < 4) {
+      errs.case_number = 'Debe tener al menos 4 caracteres';
+    }
+    if (!formData.title.trim()) {
+      errs.title = 'El titulo del caso es obligatorio';
+    } else if (formData.title.trim().length < 5) {
+      errs.title = 'El titulo debe tener al menos 5 caracteres';
+    }
+    return errs;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const errs = validate();
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
-      const response = await api.post('/expedientes/', formData);
+      const payload = {
+        ...formData,
+        case_number: formData.case_number.trim(),
+        title: formData.title.trim(),
+        description: formData.description.trim(),
+      };
+      const response = await api.post('/expedientes/', payload);
       navigate(`/expedientes/${response.data.id}`);
     } catch (err) {
       setError(err.response?.data?.detail || 'Error al crear expediente');
@@ -50,8 +103,13 @@ export default function NewExpediente() {
             value={formData.case_number}
             onChange={handleChange}
             placeholder="Ej: 2026-001-OD"
-            required
+            maxLength={100}
+            className={fieldErrors.case_number ? 'form-input-error' : ''}
           />
+          {fieldErrors.case_number && (
+            <div className="field-error">{fieldErrors.case_number}</div>
+          )}
+          <div className="form-hint">Formato sugerido: anio-numero-origen (ej: 2026-001-OD)</div>
         </div>
         <div className="form-group">
           <label htmlFor="title">Titulo del Caso *</label>
@@ -62,8 +120,12 @@ export default function NewExpediente() {
             value={formData.title}
             onChange={handleChange}
             placeholder="Ej: Prescripcion adquisitiva de dominio"
-            required
+            maxLength={500}
+            className={fieldErrors.title ? 'form-input-error' : ''}
           />
+          {fieldErrors.title && (
+            <div className="field-error">{fieldErrors.title}</div>
+          )}
         </div>
         <div className="form-group">
           <label htmlFor="plaintiff">Demandante</label>
@@ -99,7 +161,24 @@ export default function NewExpediente() {
           />
         </div>
         <div className="form-group">
-          <label htmlFor="judge_name">Juez</label>
+          <label htmlFor="judge_id">Juez Responsable</label>
+          <select
+            id="judge_id"
+            name="judge_id"
+            value={formData.judge_id}
+            onChange={handleJudgeChange}
+          >
+            <option value="">Sin asignar</option>
+            {judges.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.full_name} ({j.username})
+              </option>
+            ))}
+          </select>
+          <div className="form-hint">Se autocompleta el nombre; tambien puede escribirlo manualmente abajo</div>
+        </div>
+        <div className="form-group">
+          <label htmlFor="judge_name">Nombre del Juez (texto del expediente)</label>
           <input
             type="text"
             id="judge_name"
