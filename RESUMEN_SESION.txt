@@ -731,8 +731,30 @@ Frontend:
 - Git status verificado
 - Todos los archivos documentados y listos para enviarle al director de tesis
 
+### Nuevos Avances - Bloque Local Actual ()
+- **Vendor Directory (pyannote/speechbrain patches)**: Estructura `backend/vendor/` con 4 archivos parcheados para reproducibilidad Docker:
+  - `vendor/pyannote/audio/core/pipeline.py` - Parche use_auth_token -> token= (línea 102)
+  - `vendor/pyannote/audio/core/model.py` - Parches en hf_hub_download con use_auth_token -> token=
+  - `vendor/speechbrain/integrations/k2_fsa/__init__.py` - Ignorar ImportError de k2 silenciosamente
+  - `vendor/speechbrain/utils/importutils.py` - Parche lazy import para evitar disparos no controlados
+- **Task Queue (Celery + Redis) para transcripciones async**: 
+  - `requirements.txt` actualizada con: redis==5.0.1, celery==5.4.0, kombu==5.2.2
+  - `backend/celery.py` - Configuración de Celery con Redis como broker
+  - `backend/app/tasks.py` - Tarea background completa de transcripción:
+    * Conversión de audio a WAV 16kHz mono
+    * Transcripción con faster-whisper (modelo small, CPU)
+    * Diarización con pyannote (fallback graceful si falla)
+    * Generación de acta judicial con Google Gemini (fallback automático: 3.6-flash -> 3.7-flash -> 3.5-flash)
+    * Guardado en BD: AudioFile, Transcription, JudicialAct
+    * Manejo robusto de errores con guardado de errores en BD
+  - `backend/main.py` - Endpoints async:
+    * `POST /api/meetings/{id}/transcribe` - Inicia transcripción en background (returns task_id)
+    * `GET /api/meetings/{id}/transcribe/status` - Consulta estado y resultado en Redis/Celery
+- **Arquitectura para producción sólida**: Endpoints ya no bloquean 10+ minutos, usuario recibe 202 Accepted y consulta estado
+
 ## Estado de Entrega al Director
 Todos los bloques del plan estandezados (A-I), con evidencia documentada.
+Archivo .docx convertido y listo: INFORME_SEMANAS_1-7.docx (42KB).
 Solo requiere reinstalar conectividad para vendorizar pyannote/speechbrain
 y hacer commit final de los cambios pendientes (materia/procedimiento columns,
 judge_id) antes del despliegue en la nube.
