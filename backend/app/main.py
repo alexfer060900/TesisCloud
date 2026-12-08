@@ -96,12 +96,37 @@ async def migrate_add_judge_id():
             print("[MIGRATE] Columna judge_id ya existe")
 
 
+async def migrate_add_materia_procedimiento():
+    async with engine.begin() as conn:
+        result = await conn.execute(
+            __import__('sqlalchemy').text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name='expedientes' AND column_name='materia'"
+            )
+        )
+        if result.fetchone() is None:
+            await conn.execute(
+                __import__('sqlalchemy').text(
+                    "ALTER TABLE expedientes ADD COLUMN materia VARCHAR(255)"
+                )
+            )
+            await conn.execute(
+                __import__('sqlalchemy').text(
+                    "ALTER TABLE expedientes ADD COLUMN procedimiento VARCHAR(255)"
+                )
+            )
+            print("[MIGRATE] Columnas materia y procedimiento agregadas a expedientes")
+        else:
+            print("[MIGRATE] Columnas materia y procedimiento ya existen")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     await migrate_add_expediente_id()
     await migrate_add_judge_id()
+    await migrate_add_materia_procedimiento()
     await seed_default_users()
     yield
     await engine.dispose()

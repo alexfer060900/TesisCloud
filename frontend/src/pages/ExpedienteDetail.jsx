@@ -106,12 +106,20 @@ export default function ExpedienteDetail() {
 
       <div className="meeting-info-grid">
         <div className="info-item">
-          <label>Demandante</label>
+          <label>Actor / Victima</label>
           <span>{expediente.plaintiff || 'No especificado'}</span>
         </div>
         <div className="info-item">
-          <label>Demandado</label>
+          <label>Demandado / Procesado</label>
           <span>{expediente.defendant || 'No especificado'}</span>
+        </div>
+        <div className="info-item">
+          <label>Materia</label>
+          <span>{expediente.materia || 'No especificada'}</span>
+        </div>
+        <div className="info-item">
+          <label>Procedimiento</label>
+          <span>{expediente.procedimiento || 'No especificado'}</span>
         </div>
         <div className="info-item">
           <label>Unidad Judicial</label>

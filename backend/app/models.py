@@ -54,6 +54,8 @@ class Expediente(Base):
     defendant = Column(String(255), nullable=True)
     court_name = Column(String(255), nullable=True)
     judge_name = Column(String(255), nullable=True)
+    materia = Column(String(255), nullable=True)
+    procedimiento = Column(String(255), nullable=True)
     status = Column(String(50), default="abierto", nullable=False)
     judge_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)

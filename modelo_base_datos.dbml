@@ -1,11 +1,14 @@
 // ============================================================
 // MODELO DE BASE DE DATOS - Plataforma Judicial (Tesis)
-// Estado REAL implementado (Sesion 6) + mejoras propuestas comentadas
+// Estado REAL implementado (Sesion 10) + mejoras propuestas
 //
 // Como usarlo:
 //   1. Ir a https://dbdiagram.io -> New Diagram
 //   2. Borrar el contenido del editor y pegar TODO este archivo
 //   3. El diagrama se dibuja automaticamente (exportable a PNG/PDF)
+//
+// Para Enterprise Architect:
+//   Importar como modelo conceptual o replicar manualmente
 // ============================================================
 
 Project plataforma_judicial {
@@ -15,8 +18,8 @@ Project plataforma_judicial {
 
 Enum rol_usuario {
   admin      'CRUD total: usuarios, expedientes, auditoria, eliminar expedientes'
-  judge      'Crear expedientes/audiencias, transcribir, generar y editar actas'
-  secretary  'Igual que judge'
+  judge      'Crear expedientes/audiencias, transcribir, generar y editar actas, validar actas'
+  secretary  'Igual que judge (crear expedientes, audiencias, transcribir, generar/editar/validar actas)'
   viewer     'Solo lectura'
 }
 
@@ -45,7 +48,7 @@ Table users {
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
 
-  Note: 'Actores del sistema. Login con username + password (JWT + bcrypt)'
+  Note: 'Actores del sistema. Login con username + password (JWT + bcrypt). Seed automatico: admin, testjudge, secretary'
 }
 
 // ------------------------------------------------------------
@@ -55,17 +58,20 @@ Table expedientes {
   id uuid [pk]
   case_number varchar(100) [unique, not null]  'numero de causa, unico'
   title varchar(500) [not null]
-  description text
-  plaintiff varchar(255)    'demandante'
-  defendant varchar(255)    'demandado'
-  court_name varchar(255)   'unidad judicial'
-  judge_name varchar(255)   'juez de la causa'
-  status varchar(50) [default: 'abierto']
-  created_by uuid [not null]
+  description text                              'campo opcional'
+  plaintiff varchar(255) [not null]             'actor / victima'
+  defendant varchar(255) [not null]             'demandado / procesado'
+  court_name varchar(255) [not null]            'unidad judicial'
+  judge_name varchar(255)                       'nombre del juez (texto, obsoleto - usar judge_id)'
+  materia varchar(255) [not null]               'materia juridica: Civil, Penal, Laboral, etc.'
+  procedimiento varchar(255) [not null]         'tipo de procedimiento segun la materia'
+  status varchar(50) [default: 'abierto']       'abierto | en proceso | sentenciado | archivado'
+  judge_id uuid [not null]                      'FK a users - juez responsable del caso'
+  created_by uuid [not null]                    'FK a users - quien creo el expediente'
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
 
-  Note: 'Contenedor principal. 1 expediente -> N audiencias (meetings)'
+  Note: 'Contenedor principal. 1 expediente -> N audiencias. Campos materia/procedimiento facilitan la clasificacion'
 }
 
 // ------------------------------------------------------------
@@ -79,12 +85,12 @@ Table meetings {
   case_number varchar(100)                'copia desnormalizada del expediente'
   court_name varchar(255)
   judge_name varchar(255)
-  expediente_id uuid                      'nullable: audiencias sin expediente siguen siendo validas (backward compatible)'
+  expediente_id uuid                      'FK a expedientes - audiencia pertenece a un expediente'
   created_by uuid [not null]
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
 
-  Note: 'Audiencia/diligencia judicial: reconstruccion de hechos, alegatos, sentencia, etc.'
+  Note: 'Audiencia/diligencia judicial. Se crea DENTRO de un expediente (requiere expediente_id)'
 }
 
 // ------------------------------------------------------------
@@ -134,12 +140,12 @@ Table judicial_acts {
   content json [not null]                 'acta estructurada COFJ: comparecientes, desarrollo, resoluciones'
   raw_llm_response text                   'respuesta cruda de Gemini (auditoria del LLM)'
   llm_model_used varchar(200)             'metrica de tesis: modelo Gemini que genero el acta'
-  is_validated varchar(10) [default: 'false']   'estado de validacion del acta (borrador/aprobada implicito)'
-  validated_by uuid                       'usuario que valido/aprobo el acta'
+  is_validated varchar(10) [default: 'false']   'estado de validacion: false=pendiente, true=validada'
+  validated_by uuid                       'FK a users - usuario que valido/aprobo el acta'
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
 
-  Note: 'Generada por Gemini a partir de la transcripcion diarizada. Editable via PUT (con log de auditoria)'
+  Note: 'Generada por Gemini a partir de la transcripcion diarizada. Editable via PUT. Validacion: judge/secretary'
 }
 
 // ------------------------------------------------------------
@@ -149,10 +155,10 @@ Table audit_logs {
   id uuid [pk]
   user_id uuid                            'nullable: acciones anonimas/fallidas tambien se registran'
   action accion_auditoria [not null]
-  resource_type varchar(100)              'ej: expediente, meeting, acta'
+  resource_type varchar(100)              'ej: expediente, meeting, acta, user'
   resource_id varchar(100)                'id del recurso afectado'
   details json                            'detalles adicionales de la accion'
-  ip_address varchar(50)
+  ip_address varchar(50)                  'capturado en login y acciones criticas'
   user_agent varchar(500)
   timestamp timestamp [default: `now()`]
 
@@ -163,16 +169,17 @@ Table audit_logs {
 // RELACIONES
 // ------------------------------------------------------------
 Ref: users.id < expedientes.created_by          'un usuario crea N expedientes'
+Ref: users.id < expedientes.judge_id            'un juez es responsable de N expedientes'
 Ref: users.id < meetings.created_by             'un usuario crea N audiencias'
-Ref: expedientes.id < meetings.expediente_id    'un expediente contiene N audiencias (0..N, nullable)'
+Ref: expedientes.id < meetings.expediente_id    'un expediente contiene N audiencias (obligatorio)'
 Ref: meetings.id < audio_files.meeting_id       'una audiencia tiene N audios'
 Ref: audio_files.id - transcriptions.audio_file_id '1:1 cada audio tiene una sola transcripcion'
-Ref: meetings.id < judicial_acts.meeting_id     'una audiencia puede tener N versiones/actas'
+Ref: meetings.id < judicial_acts.meeting_id     'una audiencia puede tener N actas'
 Ref: users.id < judicial_acts.validated_by      'quien aprobo el acta'
 Ref: users.id < audit_logs.user_id              'autor de la accion auditada'
 
 // ============================================================
-// MEJORAS PROPUESTAS (del modelado del usuario - NO implementadas aun)
+// MEJORAS PROPUESTAS (NO implementadas - para futura version)
 // Descomenta para visualizarlas en dbdiagram.io
 // ============================================================
 
@@ -196,3 +203,7 @@ Ref: users.id < audit_logs.user_id              'autor de la accion auditada'
 //   Note: 'Cada edicion genera una version nueva (trazabilidad completa del acta)'
 // }
 // Ref: judicial_acts.id < judicial_act_versions.judicial_act_id
+
+// --- Mejora 3: multiples audios por audiencia ---
+// La estructura actual YA lo soporta (1:N meetings -> audio_files)
+// pero el frontend solo muestra 1 audio por meeting

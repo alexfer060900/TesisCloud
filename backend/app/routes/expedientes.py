@@ -43,6 +43,8 @@ async def list_expedientes(
             "judge_name": exp.judge_name,
             "judge_id": exp.judge_id,
             "judge_username": exp.judge.username if exp.judge else None,
+            "materia": exp.materia,
+            "procedimiento": exp.procedimiento,
             "status": exp.status,
             "meetings_count": len(exp.meetings),
             "created_at": exp.created_at,
@@ -70,10 +72,16 @@ async def create_expediente(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Ya existe un expediente con ese numero de caso")
 
+    judge_user = None
     if data.judge_id:
-        await _validate_judge(db, data.judge_id)
+        judge_user = await _validate_judge(db, data.judge_id)
 
-    expediente = Expediente(**data.model_dump(), created_by=current_user.id)
+    expediente_data = data.model_dump()
+    expediente_data["created_by"] = current_user.id
+    if judge_user and not expediente_data.get("judge_name"):
+        expediente_data["judge_name"] = judge_user.full_name
+
+    expediente = Expediente(**expediente_data)
     db.add(expediente)
     await db.commit()
 
@@ -120,7 +128,9 @@ async def update_expediente(
             raise HTTPException(status_code=400, detail="Ya existe un expediente con ese numero de caso")
 
     if "judge_id" in update_data and update_data["judge_id"]:
-        await _validate_judge(db, update_data["judge_id"])
+        judge_user = await _validate_judge(db, update_data["judge_id"])
+        if not update_data.get("judge_name"):
+            update_data["judge_name"] = judge_user.full_name
 
     for key, value in update_data.items():
         setattr(expediente, key, value)

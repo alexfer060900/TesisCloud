@@ -50,11 +50,13 @@ class ExpedienteCreate(BaseModel):
     case_number: str = Field(..., min_length=1, max_length=100)
     title: str = Field(..., min_length=1, max_length=500)
     description: Optional[str] = None
-    plaintiff: Optional[str] = None
-    defendant: Optional[str] = None
-    court_name: Optional[str] = None
+    plaintiff: str = Field(..., min_length=1, max_length=255)
+    defendant: str = Field(..., min_length=1, max_length=255)
+    court_name: str = Field(..., min_length=1, max_length=255)
     judge_name: Optional[str] = None
-    judge_id: Optional[UUID] = None
+    judge_id: UUID
+    materia: str = Field(..., min_length=1, max_length=255)
+    procedimiento: str = Field(..., min_length=1, max_length=255)
     status: str = "abierto"
 
 
@@ -67,6 +69,8 @@ class ExpedienteUpdate(BaseModel):
     court_name: Optional[str] = None
     judge_name: Optional[str] = None
     judge_id: Optional[UUID] = None
+    materia: Optional[str] = None
+    procedimiento: Optional[str] = None
     status: Optional[str] = None
 
 
@@ -93,6 +97,8 @@ class ExpedienteResponse(BaseModel):
     judge_name: Optional[str]
     judge_id: Optional[UUID] = None
     judge_username: Optional[str] = None
+    materia: Optional[str] = None
+    procedimiento: Optional[str] = None
     status: str
     created_by: UUID
     created_at: datetime
@@ -113,6 +119,8 @@ class ExpedienteListResponse(BaseModel):
     judge_name: Optional[str]
     judge_id: Optional[UUID] = None
     judge_username: Optional[str] = None
+    materia: Optional[str] = None
+    procedimiento: Optional[str] = None
     status: str
     meetings_count: int = 0
     created_at: datetime

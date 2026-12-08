@@ -2,6 +2,44 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/api';
 
+const MATERIAS = {
+  'Materia Civil': [
+    'Procedimiento Ordinario',
+    'Procedimiento Sumario',
+    'Procedimiento Ejecutivo',
+    'Procedimiento Monitorio',
+    'Procedimiento Voluntario',
+  ],
+  'Materia de Familia, Niñez y Adolescencia': [
+    'Juicios de Alimentos',
+    'Divorcio Contencioso',
+    'Divorcio por Mutuo Consentimiento',
+    'Tenencia, Visitas y Patria Potestad',
+    'Autorizaciones de venta de bienes',
+  ],
+  'Materia Laboral': [
+    'Procedimiento Sumario Laboral',
+  ],
+  'Materia Contenciosa Administrativa y Tributaria': [
+    'Procedimiento Ordinario Contencioso',
+    'Procedimiento Sumario Contencioso',
+  ],
+  'Materia Constitucional': [
+    'Acción de Protección',
+    'Habeas Corpus',
+    'Habeas Data',
+    'Acción de Acceso a la Información Pública',
+    'Acción Extraordinaria de Protección',
+  ],
+  'Materia Penal': [
+    'Procedimiento Ordinario',
+    'Procedimiento Directo',
+    'Procedimiento Abreviado',
+    'Ejercicio Privado de la Acción (Querella)',
+    'Procedimiento Expedito',
+  ],
+};
+
 export default function NewExpediente() {
   const navigate = useNavigate();
   const [judges, setJudges] = useState([]);
@@ -12,8 +50,9 @@ export default function NewExpediente() {
     plaintiff: '',
     defendant: '',
     court_name: '',
-    judge_name: '',
     judge_id: '',
+    materia: '',
+    procedimiento: '',
     status: 'abierto',
   });
   const [loading, setLoading] = useState(false);
@@ -34,17 +73,21 @@ export default function NewExpediente() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => {
+      const updated = { ...prev, [name]: value };
+      if (name === 'materia') {
+        updated.procedimiento = '';
+      }
+      return updated;
+    });
     setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
   const handleJudgeChange = (e) => {
     const judgeId = e.target.value;
-    const selected = judges.find((j) => j.id === judgeId);
     setFormData((prev) => ({
       ...prev,
       judge_id: judgeId,
-      judge_name: selected ? selected.full_name : '',
     }));
   };
 
@@ -59,6 +102,24 @@ export default function NewExpediente() {
       errs.title = 'El titulo del caso es obligatorio';
     } else if (formData.title.trim().length < 5) {
       errs.title = 'El titulo debe tener al menos 5 caracteres';
+    }
+    if (!formData.plaintiff.trim()) {
+      errs.plaintiff = 'El campo Actor / Victima es obligatorio';
+    }
+    if (!formData.defendant.trim()) {
+      errs.defendant = 'El campo Demandado / Procesado es obligatorio';
+    }
+    if (!formData.court_name.trim()) {
+      errs.court_name = 'La Unidad Judicial es obligatoria';
+    }
+    if (!formData.materia) {
+      errs.materia = 'La materia es obligatoria';
+    }
+    if (!formData.procedimiento) {
+      errs.procedimiento = 'El procedimiento es obligatorio';
+    }
+    if (!formData.judge_id) {
+      errs.judge_id = 'Debe asignar un juez responsable';
     }
     return errs;
   };
@@ -79,6 +140,9 @@ export default function NewExpediente() {
         case_number: formData.case_number.trim(),
         title: formData.title.trim(),
         description: formData.description.trim(),
+        plaintiff: formData.plaintiff.trim(),
+        defendant: formData.defendant.trim(),
+        court_name: formData.court_name.trim(),
       };
       const response = await api.post('/expedientes/', payload);
       navigate(`/expedientes/${response.data.id}`);
@@ -88,6 +152,8 @@ export default function NewExpediente() {
       setLoading(false);
     }
   };
+
+  const procedimientosDisponibles = formData.materia ? MATERIAS[formData.materia] || [] : [];
 
   return (
     <div className="form-container">
@@ -112,6 +178,44 @@ export default function NewExpediente() {
           <div className="form-hint">Formato sugerido: anio-numero-origen (ej: 2026-001-OD)</div>
         </div>
         <div className="form-group">
+          <label htmlFor="materia">Materia *</label>
+          <select
+            id="materia"
+            name="materia"
+            value={formData.materia}
+            onChange={handleChange}
+            className={fieldErrors.materia ? 'form-input-error' : ''}
+          >
+            <option value="">Seleccionar materia...</option>
+            {Object.keys(MATERIAS).map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+          {fieldErrors.materia && (
+            <div className="field-error">{fieldErrors.materia}</div>
+          )}
+        </div>
+        {formData.materia && (
+          <div className="form-group">
+            <label htmlFor="procedimiento">Procedimiento *</label>
+            <select
+              id="procedimiento"
+              name="procedimiento"
+              value={formData.procedimiento}
+              onChange={handleChange}
+              className={fieldErrors.procedimiento ? 'form-input-error' : ''}
+            >
+              <option value="">Seleccionar procedimiento...</option>
+              {procedimientosDisponibles.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+            {fieldErrors.procedimiento && (
+              <div className="field-error">{fieldErrors.procedimiento}</div>
+            )}
+          </div>
+        )}
+        <div className="form-group">
           <label htmlFor="title">Titulo del Caso *</label>
           <input
             type="text"
@@ -128,7 +232,7 @@ export default function NewExpediente() {
           )}
         </div>
         <div className="form-group">
-          <label htmlFor="plaintiff">Demandante</label>
+          <label htmlFor="plaintiff">Actor / Victima *</label>
           <input
             type="text"
             id="plaintiff"
@@ -136,10 +240,14 @@ export default function NewExpediente() {
             value={formData.plaintiff}
             onChange={handleChange}
             placeholder="Ej: Maria Lopez"
+            className={fieldErrors.plaintiff ? 'form-input-error' : ''}
           />
+          {fieldErrors.plaintiff && (
+            <div className="field-error">{fieldErrors.plaintiff}</div>
+          )}
         </div>
         <div className="form-group">
-          <label htmlFor="defendant">Demandado</label>
+          <label htmlFor="defendant">Demandado / Procesado *</label>
           <input
             type="text"
             id="defendant"
@@ -147,10 +255,14 @@ export default function NewExpediente() {
             value={formData.defendant}
             onChange={handleChange}
             placeholder="Ej: Juan Perez"
+            className={fieldErrors.defendant ? 'form-input-error' : ''}
           />
+          {fieldErrors.defendant && (
+            <div className="field-error">{fieldErrors.defendant}</div>
+          )}
         </div>
         <div className="form-group">
-          <label htmlFor="court_name">Unidad Judicial</label>
+          <label htmlFor="court_name">Unidad Judicial *</label>
           <input
             type="text"
             id="court_name"
@@ -158,35 +270,31 @@ export default function NewExpediente() {
             value={formData.court_name}
             onChange={handleChange}
             placeholder="Ej: Juzgado de Lo Civil"
+            className={fieldErrors.court_name ? 'form-input-error' : ''}
           />
+          {fieldErrors.court_name && (
+            <div className="field-error">{fieldErrors.court_name}</div>
+          )}
         </div>
         <div className="form-group">
-          <label htmlFor="judge_id">Juez Responsable</label>
+          <label htmlFor="judge_id">Juez Responsable *</label>
           <select
             id="judge_id"
             name="judge_id"
             value={formData.judge_id}
             onChange={handleJudgeChange}
+            className={fieldErrors.judge_id ? 'form-input-error' : ''}
           >
-            <option value="">Sin asignar</option>
+            <option value="">Seleccionar juez...</option>
             {judges.map((j) => (
               <option key={j.id} value={j.id}>
                 {j.full_name} ({j.username})
               </option>
             ))}
           </select>
-          <div className="form-hint">Se autocompleta el nombre; tambien puede escribirlo manualmente abajo</div>
-        </div>
-        <div className="form-group">
-          <label htmlFor="judge_name">Nombre del Juez (texto del expediente)</label>
-          <input
-            type="text"
-            id="judge_name"
-            name="judge_name"
-            value={formData.judge_name}
-            onChange={handleChange}
-            placeholder="Ej: Dr. Carlos Martinez"
-          />
+          {fieldErrors.judge_id && (
+            <div className="field-error">{fieldErrors.judge_id}</div>
+          )}
         </div>
         <div className="form-group">
           <label htmlFor="status">Estado</label>
