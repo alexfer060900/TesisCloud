@@ -1,0 +1,68 @@
+name: CI/CD - Plataforma Judicial
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: plataforma_judicial
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Lint with ruff
+        run: |
+          pip install ruff
+          ruff check backend/
+
+      - name: Format check with black
+        run: |
+          pip install black
+          black --check backend/
+
+      - name: Run Alembic migrations
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/plataforma_judicial
+        run: |
+          cd backend
+          pip install alembic
+          alembic upgrade head
+
+      - name: Run tests
+        run: |
+          cd backend
+          pip install pytest pytest-asyncio
+          pytest tests/ -v
+
+      - name: Build Docker image
+        run: |
+          docker build -t plataforma-judicial:ci ./backend

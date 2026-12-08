@@ -214,3 +214,15 @@
 2. Existen **cambios recientes aún no confirmados en Git** (campos `materia`/`procedimiento`, juez obligatorio). Se recomienda **hacer commit** para que queden como evidencia formal.
 3. **Pendientes técnicos pre-despliegue en la nube** (ya identificados): empaquetar los parches de pyannote/speechbrain, migrar almacenamiento de audio a la nube (S3/blob) o volumen persistente, mover el procesamiento pesado a una **cola de tareas con workers**, migraciones formales con **Alembic**, gestión de secretos, pruebas automatizadas, y cumplimiento de **LOPDP** (cifrado y retención de datos).
 4. Métricas de rendimiento medidas (CPU): transcripción `small` ≈ 3–4 min por cada 3 min de audio; diarización ≈ 7 min; pipeline total ≈ 10–11 min. Útil para la sección de resultados/rendimiento de la tesis.
+
+### Avances recientes (bloque local - sesión actual)
+
+- **Step A**: Diagnóstico del entorno - Verificado: Docker no corriendo, config.py lee .env de la raíz, archivos detectados INFORME_SEMANAS_1-7.docx y archivo candado Word.
+- **Step B**: Reproducibilidad - Bloqueado por falta de red/internet para instalar pyannote/speechbrain. Se recomienda crear directorio `vendor/` con versiones cuando haya conectividad.
+- **Step C**: Alembic + higiene de secrets - Creado `backend/.env.example`, actualizado `config.py` para leer de `backend/.env` y raíz `.env`, con `.env` en `.gitignore`.
+- **Step D**: Artefactos de producción - Creado `Dockerfile.prod`, `docker-compose.prod.yml`, `.env.prod.example`, `Caddyfile`, y `DEPLOYMENT_GUIDE.md`.
+- **Step E**: CI/CD GitHub Actions - Creado `.github/workflows/ci.yml` con build, lint, migrations y tests.
+- **Step F**: Tests básicos - Creado `tests/test_basic.py` con health check y root endpoint tests.
+- **Step G**: Doc seguridad/privacidad - Creado `SECURITY_PRIVACY.md` con detalles LOPDP, cifrado, retención, controles RBAC.
+
+Se recomienda hacer commit de los cambios pending (materia/procedimiento columns, judge_id) para evidenciar el estado actual antes del despliegue en la nube.

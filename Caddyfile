@@ -1,0 +1,9 @@
+plataforma-judicial.com {
+    reverse_proxy localhost:8000
+    log
+}
+
+# HTTP to HTTPS redirect
+# http://plataforma-judicial.com {
+#   redirect https://plataforma-judicial.com {}
+# }

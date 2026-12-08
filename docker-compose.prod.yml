@@ -1,0 +1,45 @@
+version: "3.8"
+
+services:
+  backend:
+    build:
+      context: ./plataforma-judicial/backend
+      dockerfile: Dockerfile.prod
+    container_name: plataforma-judicial-backend
+    restart: unless-stopped
+    environment_file:
+      - .env.prod
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./plataforma-judicial/backend/audio_uploads:/app/audio_uploads
+    depends_on:
+      - db
+
+  db:
+    image: postgres:15-alpine
+    container_name: plataforma-judicial-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: plataforma_judicial
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  caddy:
+    image: caddy:latest
+    container_name: plataforma-judicial-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+
+volumes:
+  postgres_data:
+  caddy_data:

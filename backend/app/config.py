@@ -1,12 +1,15 @@
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
 from pathlib import Path
+import os
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_extra="")
+
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/plataforma_judicial"
     SECRET_KEY: str = "cambiar-esta-clave-secreta-en-produccion"
     ALGORITHM: str = "HS256"
@@ -22,8 +25,13 @@ class Settings(BaseSettings):
 
     BACKEND_CORS_ORIGINS: list[str] = ["http://localhost:3000"]
 
-    class Config:
-        env_file = str(BASE_DIR / ".env")
+    model_config = SettingsConfigDict(
+        env_file=[
+            str(BASE_DIR / "backend" / ".env"),
+            str(BASE_DIR / ".env"),
+        ],
+        precedence="last",
+    )
 
 
 @lru_cache
