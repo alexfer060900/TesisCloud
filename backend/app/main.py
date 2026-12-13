@@ -1,16 +1,13 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, BackgroundTasks, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.database import engine, Base, async_session
+from app.database import get_db, engine, Base, async_session
 from app.routes import auth, meetings, acts, audit, expedientes
 from app.models import User, UserRole
-
-settings = get_settings()
-
 
 SEED_USERS = [
     {
@@ -120,7 +117,6 @@ async def migrate_add_materia_procedimiento():
             print("[MIGRATE] Columnas materia y procedimiento ya existen")
 
 
-@asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -129,7 +125,6 @@ async def lifespan(app: FastAPI):
     await migrate_add_materia_procedimiento()
     await seed_default_users()
     yield
-    await engine.dispose()
 
 
 app = FastAPI(
@@ -148,7 +143,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_origins=["http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -171,7 +166,6 @@ async def custom_swagger_ui():
     return get_swagger_ui_html(
         openapi_url=app.openapi_url,
         title="Plataforma Judicial - Docs",
-        swagger_ui_init_parameters={"defaultModelsExpandDepth": -1},
     )
 
 
@@ -197,75 +191,3 @@ def custom_openapi():
 
 
 app.openapi = custom_openapi
-
-
-# Celery configuration
-from app.celery import celery_app  # noqa: F401 (imports for side effect of task registration)
-
-# Endpoints async para transcripción y generación de actas
-@app.post("/api/meetings/{meeting_id}/transcribe", response_model=dict)
-async def async_transcribe_meeting(
-    meeting_id: str,
-    background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.JUDGE, UserRole.SECRETARY)),
-):
-    """Start asynchronous transcription of a meeting audio.
-    
-    Returns a task ID. The transcription progress can be checked with
-    GET /api/meetings/{meeting_id}/transcribe/status
-    """
-    # Verificar que la reunión existe y tiene audio
-    result = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
-    meeting = result.scalar_one_or_none()
-    if not meeting:
-        raise HTTPException(status_code=404, detail="Reunión no encontrada")
-    
-    # Verificar que tiene audio asociado
-    result = await db.execute(select(AudioFile).where(AudioFile.meeting_id == meeting_id))
-    audio_file = result.scalar_one_or_none()
-    if not audio_file:
-        raise HTTPException(status_code=400, detail="La reunión no tiene audio asociado. Sube un audio primero.")
-    
-    # Iniciar tarea en background
-    task = transcribe_meeting_audio.apply_async(args=[meeting_id, audio_file.stored_path])
-    
-    return {
-        "task_id": task.id,
-        "status": "pending",
-        "message": "Transcripción iniciada en segundo plano. Usa el endpoint de estado para verificar progreso.",
-        "meeting_id": meeting_id,
-    }
-
-
-@app.get("/api/meetings/{meeting_id}/transcribe/status", response_model=dict)
-async def get_transcribe_status(meeting_id: str, db: AsyncSession = Depends(get_db)):
-    """Consultar el estado de una tarea de transcripción."""
-    from app.tasks import transcribe_meeting_audio
-    
-    result = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
-    meeting = result.scalar_one_or_none()
-    if not meeting:
-        raise HTTPException(status_code=404, detail="Reunión no encontrada")
-    
-    # Consultar estado de la tarea en Redis/Celery
-    task = transcribe_meeting_audio.AsyncResult(meeting_id)
-    
-    response = {
-        "task_id": task.task_id,
-        "status": task.state,
-    }
-    
-    if task.state == "FAILURE":
-        response["error"] = str(task.result)
-    elif task.state == "SUCCESS":
-        response["result"] = task.result
-        if task.result and task.result.get("status") == "completed":
-            response["message"] = "Transcripción completada exitosamente"
-            # Aquí podríamos agregar un enlace directo al acta generada
-        else:
-            response["message"] = "Transcripción completada con resultados"
-    else:
-        response["message"] = "Transcripción en progreso"
-    
-    return response

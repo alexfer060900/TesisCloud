@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_extra="")
 
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/plataforma_judicial"
+    DATABASE_URL: str = "postgresql+asyncpg://plataforma_db_yb9k_user:ry36b6KrQTFPVenPZE33AhCvgu6NW8f0@dpg-dcco44q9lscs738td3o0-a/plataforma_judicial?sslmode=require"
     SECRET_KEY: str = "cambiar-esta-clave-secreta-en-produccion"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     HUGGINGFACE_TOKEN: str = ""
 
     BACKEND_CORS_ORIGINS: list[str] = ["http://localhost:3000"]
+
+    MINIO_ENDPOINT: str = "localhost:9000"
+    MINIO_ACCESS_KEY: str = "minioadmin"
+    MINIO_SECRET_KEY: str = "minioadmin"
+    AWS_S3_BUCKET: str = "plataforma-judicial-audios"
+    AWS_S3_REGION: str = "us-east-1"
 
     model_config = SettingsConfigDict(
         env_file=[

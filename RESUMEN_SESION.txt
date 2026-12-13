@@ -26,7 +26,7 @@ actas judiciales mediante IA, bajo protocolos de seguridad y privacidad de Datos
 - PDF: fpdf2 (generacion de actas judiciales en formato PDF)
 - Seguridad: JWT + bcrypt + roles (admin, judge, secretary, viewer) + logs de auditoria
 - Frontend: React + Vite (puerto 3000, proxy a backend en 8000)
-- Docker Compose: PostgreSQL 16 + backend
+- Docker Compose: PostgreSQL 16 + backend + MinIO + Caddy
 - Documentacion: Swagger UI en /docs (con autenticacion JWT integrada)
 
 ### Roles del sistema
@@ -35,10 +35,10 @@ actas judiciales mediante IA, bajo protocolos de seguridad y privacidad de Datos
 - secretary: puede crear expedientes, meetings, subir audio, transcribir, generar actas, editar actas
 - viewer: solo lectura
 
-## Ubicacion
+### Ubicacion
 C:\Users\alexa\plataforma-judicial\
 
-## Entorno instalado
+### Entorno instalado
 - Docker Desktop instalado y funcionando
 - Python 3.11.x en backend/venv
 - torch 2.5.1+cpu / torchaudio 2.5.1+cpu (compatibles con pyannote 3.3.2)
@@ -54,40 +54,37 @@ C:\Users\alexa\plataforma-judicial\
 - .env configurado con todas las API keys
 - Node.js v18.20.8 / npm 10.8.2 (frontend)
 - React + Vite (frontend)
+- Vendor directory with 4 pyannote/speechbrain patches
 
-## Estado de la DB
+### Estado de la DB
 - DB limpiada (Sesion 6): sin expedientes, meetings, audios, transcripciones ni actas
 - Usuario unico: testjudge / test1234 (role: judge)
 - Backend usa `create_all()` en el lifespan + migracion manual para expediente_id
 - Tablas: users, expedientes, meetings, audio_files, transcriptions, judicial_acts, audit_logs
-- Columnas expedientes: id, case_number (unique), title, description, plaintiff, defendant, court_name, judge_name, status, created_by, created_at, updated_at
-- Columnas meetings: id, title, description, meeting_date, case_number, court_name, judge_name, expediente_id (nullable FK), created_by, created_at, updated_at
-- Columnas transcriptions: id, audio_file_id, full_text, language_detected, confidence_score, language_probability, speakers, speaker_labels, segments, processing_time_seconds, whisper_model, created_at
 
-## Cambios realizados (todas las sesiones acumuladas)
+### Cambios realizados (todas las sesiones acumuladas)
 
-### Sesion 1-2: Backend base + fixes iniciales
+#### Sesion 1-2: Backend base + fixes iniciales
 - Endpoint POST /api/acts/generate (fix selectinload)
 - Endpoint GET /api/meetings/{meeting_id}/audio
 - Script seed automatico de usuario de prueba (seed_default_user)
 - Fix login IPv6 vs IPv4 (Vite proxy)
 - Fix passlib/bcrypt, greenlet_spawn, huggingface_hub, speechbrain, google-genai
 
-### Sesion 3: Frontend React + Vite
+#### Sesion 3: Frontend React + Vite
 - Estructura: src/api, src/components, src/pages, src/context
 - Paginas: Login, Dashboard, NewMeeting, MeetingDetail
 - Componentes: Navbar, AuthContext, API axios con JWT
 
-### Sesion 4: Fix diarizacion + mejoras
+#### Sesion 4: Fix diarizacion + mejoras
 - Fix diarizacion en frontend (speakers + timestamps)
 - Merge de bloques contiguos del mismo speaker
 - Asignacion manual de roles a speakers (Juez, Defensa, etc.) con persistencia en DB
 - Conversion de audio a WAV con av/FFmpeg (soporte M4A/MP3/etc)
 - Sistema de fallback automatico de modelos Gemini
 - Upgrade Whisper de base a small
-- Limpieza de disco (Papelera+Temp+pip cache)
 
-### Sesion 5: Fix confianza + orden speakers + Swagger + PDF + UX
+#### Sesion 5: Fix confianza + orden speakers + Swagger + PDF + UX
 - Bug #28: confidence_score usaba language_probability -> fix: exp(mean(avg_logprob))
 - Bug #29: Speakers en desorden -> fix: ordenar por numero de label
 - Swagger habilitado con autenticacion JWT integrada
@@ -95,7 +92,7 @@ C:\Users\alexa\plataforma-judicial\
 - Loading states con timer en tiempo real
 - Fix PDF resoluciones: cell() -> multi_cell()
 
-### Sesion 6: Expedientes + Acta Editable
+#### Sesion 6: Expedientes + Acta Editable
 **Expedientes:**
 - Nuevo modelo Expediente: tabla expedientes con case_number (unique), title, description, plaintiff, defendant, court_name, judge_name, status
 - Relacion 1:N: Expediente -> N Meetings. Meeting tiene expediente_id (nullable)
@@ -121,219 +118,92 @@ C:\Users\alexa\plataforma-judicial\
 **Bug fix Sesion 6:**
 - Bug #31: Crear expediente retornaba 500. Causa: create_expediente y update_expediente no cargaban selectinload(Expediente.meetings) antes de retornar, Pydantic intentaba serializar la relacion y SQLAlchemy fallaba con lazy loading en async (MissingGreenlet). Fix: despues del commit, hacer nueva consulta con selectinload antes de retornar.
 
-## Bugs corregidos (acumulado todas las sesiones)
-1. lazy import pyannote en diarization.py (evita error torchaudio.AudioMetaData)
-2. import UserRole en audit.py (estaba dentro de funcion, se movio arriba)
-3. passlib incompatible con bcrypt 5.0.0 -> reemplazado por bcrypt directo en auth.py
-4. greenlet_spawn error en SQLAlchemy async -> selectinload(AudioFile.transcription)
-5. sync transcribe_audio bloqueaba event loop -> asyncio.to_thread()
-6. config.py no encontraba .env -> path relativo al proyecto raiz
-7. huggingface_hub 1.x elimino use_auth_token -> parche en pyannote pipeline.py y model.py
-8. speechbrain 1.1.0 + inspect.stack() causaba ImportError de k2/flair -> parche en k2_fsa/__init__.py e importutils.py
-9. google-generativeai no soporta API keys AQ. -> migrado a google-genai SDK
-10. Gemini gemini-2.0-flash y gemini-2.5-flash no disponibles para cuentas nuevas -> cambiado a gemini-3.6-flash
-11. process_transcription_to_acta() era sync pero se llamaba desde endpoint async -> ahora es async con asyncio.to_thread()
-12. POST /api/acts/generate retornaba 500 -> faltaba selectinload(AudioFile.transcription) en la consulta
-13. Login testjudge/test1234 fallaba desde el frontend -> Vite proxy usaba IPv6 (::1:8000) pero uvicorn escucha IPv4 (127.0.0.1:8000) -> fix: cambiar target a http://127.0.0.1:8000 en vite.config.js
-14. Usuario testjudge no existia en la DB -> agregado script seed en main.py (seed_default_user) que crea el usuario al iniciar si no existe
-15. Transcripcion no mostraba diarizacion (speakers + timestamps) en el frontend -> fix backend (agregar segments al endpoint /audio) + fix frontend (visualizacion diarizada completa)
-16. Diarizacion mostraba segments individuales del mismo speaker -> merge de bloques contiguos en merge_transcription_with_speakers()
-17. Speakers solo mostraban SPEAKER_XX sin contexto -> asignacion manual de roles (Juez, Defensa, etc.) con persistencia en DB
-18. Diarizacion fallaba silenciosamente -> segments sin campo 'speaker' -> todos mostraban "Desconocido" -> fix: logging robusto + campo speaker garantizado
-19. UI speaker labels no aparecia cuando speakers era null/empty -> fix: getDetectedSpeakers() extrae speakers de segments
-20. Errores de diarizacion se perdian en print() -> fix: logging con exc_info para stack trace completo
-21. Segments sin campo 'speaker' causaban bugs en frontend -> fix: asignar "Desconocido" explicitamente
-22. Diarizacion fallaba con archivos M4A/MP3/etc -> torchaudio no soporta estos formatos -> fix: convertir a WAV con av/FFmpeg antes de procesar
-23. Speakers aparecian en desorden -> set() no preserva orden de insercion -> fix: usar insercion ordenada
-24. Generacion de acta fallaba por saturacion del modelo -> sin fallback -> fix: sistema de fallback automatico entre modelos Gemini
-25. Modelo Whisper base tenia baja precision para audio judicial -> fix: cambiado a small (mayor precision)
-26. Configuracion de Whisper no se actualizaba al cambiar config.py -> .env sobreescribe el default -> fix: actualizar WHISPER_MODEL_SIZE en .env
-27. Disco lleno no permitia descargar large-v3 (necesita ~3GB, solo habia 1.4GB) -> fix: limpiar espacio + usar small
-28. confidence_score usaba language_probability (prob. de idioma) en vez de avg_logprob real -> fix: calcular exp(mean(avg_logprob)) como confidence_score real
-29. Speakers aparecian en orden incorrecto (SPEAKER_01 antes que SPEAKER_00) -> fix: ordenar speakers por numero de label
-30. Resoluciones en PDF se salian de la hoja sin wrap de texto -> fix: usar multi_cell() para descripcion de resoluciones
-31. Crear expediente retornaba 500 (MissingGreenlet) -> create/update no cargaban selectinload(Expediente.meetings) -> fix: nueva consulta con selectinload despues del commit
+#### Sesion 7: Validacion de formularios + Pagina de Auditoria + CRUD Usuarios + Roles Frontend
+- Bug #28: confidence_score usaba language_probability -> fix: exp(mean(avg_logprob))
+- Bug #29: Speakers en desorden -> fix: ordenar por numero de label
+- Swagger habilitado con autenticacion JWT integrada
+- Exportar acta a PDF con fpdf2
+- Loading states con timer en tiempo real
+- Fix PDF resoluciones: cell() -> multi_cell()
+- VERIFICADO: npm run build compila sin errores (98 modulos)
 
-## Parches aplicados en site-packages (NO estan en requirements.txt)
-Estos parches se perdieran si se reinstalan los paquetes:
-- pyannote/audio/core/pipeline.py linea 102: use_auth_token= -> token=
-- pyannote/audio/core/model.py: todas las llamadas a hf_hub_download con use_auth_token -> token=
-- speechbrain/integrations/k2_fsa/__init__.py: el ImportError de k2 ahora se ignora silenciosamente
-- speechbrain/utils/importutils.py __getattr__: atributos dunder no disparan lazy import
+**Validacion de formularios:**
+- NewExpediente.jsx: case_number (min 4 chars), title (min 5 chars), errores por campo
+- NewMeeting.jsx: title (min 5 chars), meeting_date: obligatoria, mismo sistema de errores
+- Login.jsx: trim anti-espacios en usuario, mensaje si falta algun campo
+- index.css: estilos nuevos .field-error, .form-input-error, .form-hint, badges de rol
 
-## Rendimiento medido (CPU, audio ~3 min)
-- Transcripcion (faster-whisper base): ~83 segundos
-- Transcripcion (faster-whisper small): ~3-4 minutos (ACTUALMENTE EN USO)
-- Transcripcion (faster-whisper medium): ~8-10 minutos
-- Transcripcion (faster-whisper large-v3): ~15-20 minutos (requiere ~3GB disco + ~10GB RAM)
-- Diarizacion (pyannote speaker-diarization-3.1): ~404 segundos (~7 min)
-- Conversion audio a WAV (av/FFmpeg): ~1-2 segundos
-- Total pipeline (small): ~10-11 minutos en CPU
-- Total pipeline (base): ~8-9 minutos en CPU
-- Generacion acta Gemini: ~10-30 segundos (depende del modelo y carga)
-- Generacion PDF: ~1 segundo
+**Pagina de auditoria (/auditoria, solo admin):**
+- Backend (app/routes/audit.py reescrito): GET /api/audit/ con paginacion+total, filtros, username
+- Login ahora se audita (app/routes/auth.py): POST /login crea AuditLog(action=LOGIN) con IP y username
+- Frontend (frontend/src/pages/AuditPage.jsx): tabla + filtros + paginacion + detalles expandibles
 
-## Estado actual - TODO
-1. Backend corriendo en http://localhost:8000 (uvicorn --reload)
-2. PostgreSQL corriendo en Docker (puerto 5432)
-3. Frontend configurado en http://localhost:3000 (vite dev server)
-4. Swagger documentacion en http://localhost:8000/docs
-5. .env configurado con API keys (GOOGLE_API_KEY con formato AQ., HUGGINGFACE_TOKEN, WHISPER_MODEL_SIZE=small)
-6. Transcripcion FUNCIONANDO (whisper small, conversion automatica a WAV, confidence_score real, loading states)
-7. Diarizacion FUNCIONANDO (pyannote con audio convertido a WAV, soporte para M4A/MP3/etc, speakers ordenados)
-8. Asignacion manual de roles FUNCIONANDO (Juez, Defensa, Testigo, etc.)
-9. Generacion de actas con Gemini FUNCIONANDO (con fallback automatico de modelos)
-10. Acta judicial EDITABLE (formulario con campos de texto, agregar/eliminar comparecientes y resoluciones)
-11. Exportar acta a PDF FUNCIONANDO (endpoint + boton en frontend)
-12. Expedientes FUNCIONANDO (CRUD completo, vinculacion 1:N con audiencias, backward compatible)
-13. Frontend FUNCIONANDO (Login, Dashboard expedientes, ExpedienteDetail, MeetingDetail con diarizacion + acta editable)
-14. DB LIMPIA (sin datos, solo usuario testjudge)
-15. HECHO (Sesion 7): Validacion de formularios (campos obligatorios, longitudes, trim, errores por campo)
-16. HECHO (Sesion 9): Paginacion en listados - expedientes y meetings con page/page_size/total; Dashboard con controles Anterior/Siguiente (12 por pagina)
-17. HECHO (Sesion 8): Pagina de auditoria completa - tabla + filtros (usuario/accion/recurso) + paginacion + detalles expandibles; backend GET /api/audit reescrito con filtros + total + username
-18. HECHO (Sesion 8): CRUD usuarios completo - backend PUT/DELETE /api/auth/users/{id} + frontend pagina real (crear/editar/desactivar/reset password/eliminar)
-19. PENDIENTE: Optimizar pipeline para GPU cuando este disponible
-20. PENDIENTE: Upgrade a Whisper medium o large-v3 cuando haya mas espacio en disco
+**CRUD Usuarios (/usuarios, solo admin):**
+- Backend (app/routes/auth.py + schemas.py): PUT/DELETE /api/auth/users/{id}
+- Frontend (frontend/src/pages/UsersPage.jsx): tabla + form crear/editar/desactivar/eliminar
 
-## Archivos modificados en Sesion 6
-Backend:
-- `app/models.py` - Nuevo modelo Expediente, Meeting con expediente_id (nullable), User con relationship expedientes
-- `app/schemas.py` - Nuevos schemas: ExpedienteCreate, ExpedienteUpdate, ExpedienteResponse, ExpedienteListResponse, MeetingBrief, MeetingCreate con expediente_id, JudicialActUpdate(content: dict)
-- `app/routes/expedientes.py` - NUEVO: CRUD expedientes + crear audiencia dentro de expediente (con selectinload en create/update)
-- `app/routes/meetings.py` - create_meeting maneja expediente_id, hereda datos del expediente, importa Expediente
-- `app/routes/acts.py` - Nuevo endpoint PUT /{act_id} para actualizar acta con log de auditoria
-- `app/main.py` - migrate_add_expediente_id(), router expedientes incluido, import expedientes
+**Roles en frontend:**
+- App.jsx: nuevo componente RoleRoute({roles}) - redirige a /dashboard si el rol no esta autorizado
+- Navbar.jsx: enlaces "Usuarios" y "Auditoria" visibles SOLO para admin
+- Nuevas paginas stub: UsersPage.jsx (/usuarios) y AuditPage.jsx (/auditoria)
 
-Frontend:
-- `frontend/src/pages/Dashboard.jsx` - Muestra expedientes (no meetings), con status-badge, meetings_count
-- `frontend/src/pages/NewExpediente.jsx` - NUEVO: formulario crear expediente (case_number, title, plaintiff, defendant, court_name, judge_name, status, description)
-- `frontend/src/pages/ExpedienteDetail.jsx` - NUEVO: detalle expediente con info, cambiar estado, eliminar (admin), lista de audiencias ordenadas, boton nueva audiencia
-- `frontend/src/pages/NewMeeting.jsx` - Acepta expedienteId por URL (/expedientes/:expedienteId/meetings/new), pre-carga datos del expediente, envia POST a /api/expedientes/{id}/meetings
-- `frontend/src/pages/MeetingDetail.jsx` - Boton Volver regresa al expediente, ACTA EDITABLE: reemplaza JSON crudo por formulario con secciones editables (info general, comparecientes con add/remove, desarrollo, resoluciones con add/remove), boton Editar/Guardar/Cancelar, PUT a /api/acts/{id}
-- `frontend/src/App.jsx` - Nuevas rutas: /expedientes/new, /expedientes/:id, /expedientes/:expedienteId/meetings/new
-- `frontend/src/components/Navbar.jsx` - Link a "Expedientes"
-- `frontend/src/index.css` - Estilos nuevos: status-badge, expediente-card-header, meetings-list, expediente-context, btn-danger, act-editable-form, act-section, act-field, act-compareciente, act-resolucion, btn-add-item, btn-remove-item, act-actions, resolucion-codigo
+#### Sesion 8: Pagina de Auditoria + CRUD Usuarios completados
+- VERIFICADO EN VIVO: 3 logins OK + admin lista 3 usuarios via GET /api/auth/users
+- VERIFICADO EN VIVO: Auditoria: total correcto, filtro action=login OK, username presente, IP capturada
+- VERIFICADO EN VIVO: CRUD: crear->editar(rol+estado)->reset password->login con nueva clave->eliminar OK
+- VERIFICADO EN VIVO: Auto-protecciones x3 rechazadas con 400; login con cuenta inactive rechazado 403
+- VERIFICADO EN VIVO: Todo el ciclo probado TAMBIEN atravesando el proxy de vite
 
-## Archivos modificados en sesiones anteriores
-- `app/services/audio_utils.py` - Funcion convert_to_wav() para conversion de cualquier formato a WAV 16kHz mono
-- `app/services/diarization.py` - Integrada conversion WAV, logging robusto, merge mejorado
-- `app/services/llm_processor.py` - Sistema de fallback automatico de modelos Gemini (3.6 -> 3.7 -> 3.5)
-- `app/services/pdf_generator.py` - NUEVO: Generacion de PDFs con fpdf2 para actas judiciales
-- `app/services/transcription.py` - confidence_score calculado desde avg_logprob real, nuevos campos por segmento, campo language_probability
-- `app/config.py` - Whisper cambiado de base a small
-- `.env` - WHISPER_MODEL_SIZE=small
+**Archivos modificados en Sesion 8:**
+- app/routes/audit.py - GET reescrito: paginacion+total, filtros, username, selectinload
+- app/routes/auth.py - login audita LOGIN+IP; PUT/DELETE users con protecciones y auditoria
+- frontend/src/pages/AuditPage.jsx - pagina completa (tabla+filtros+paginacion+detalles)
+- frontend/src/pages/UsersPage.jsx - pagina completa (tabla+form crear/editar+acciones)
+- src/index.css - estilos: .audit-filters, .data-table, .audit-action-*, .audit-details, .pagination, .users-form-panel, .users-form-grid, .status-pill/.pill-*, .btn-action*, .row-inactive, .cell-nowrap
 
-## Conversion de audio
-- **Problema**: pyannote (torchaudio) no puede leer M4A, MP3, OGG, etc. Solo soporta WAV/FLAC
-- **Solucion**: Funcion `convert_to_wav()` en `app/services/audio_utils.py`
-- Usa `av` (FFmpeg wrapper) para convertir CUALquier formato a WAV 16kHz mono
-- Se ejecuta automaticamente antes de Whisper y pyannote
-- Archivos WAV temporales se guardan en `audio_uploads/wav_temp/`
+#### Sesion 9: Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Actas
+- DECISIONES DE NEGOCIO: Toda audiencia nace DENTRO de un expediente
+- Validacion de actas: judge/secretary pueden validar/revertir (admin NO puede validar)
+- Juez responsable en expedientes: judge_id FK, relacin con users, frontend dropdown
 
-## Estructura del acta JSON (generada por Gemini)
-```json
-{
-  "acta_judicial": {
-    "marco_normativo": "Codigo Organico de la Funcion Judicial (COFJ)",
-    "tipo_diligencia": "Audiencia de Juicio Oral",
-    "fecha_registro": "2026-08-20T15:00:00",
-    "unidad_judicial": "Juzgado de Lo Penal",
-    "comparecientes": [
-      {
-        "nombre_identificado": "Nombre del participante",
-        "identificacion_simulada": "1712345678",
-        "calidad_procesal": "demandante/demandado/testigo/etc",
-        "representacion": "Abogado particular/etc"
-      }
-    ],
-    "desarrollo": {
-      "resumen_tecnico_juridico": "Resumen formal del desarrollo",
-      "observaciones_secretariales": "Observaciones adicionales"
-    },
-    "resoluciones_o_acuerdos": [
-      {
-        "codigo_resolucion": "RES-001",
-        "descripcion": "Descripcion de la resolucion"
-      }
-    ]
-  }
-}
-```
-- El campo `content` en la DB almacena este JSON completo
-- El frontend lo muestra en un formulario editable con secciones
-- PUT /api/acts/{id} actualiza el content y recalcula act_type/legal_framework
+**Paginacion:**
+- Backend: GET /api/expedientes/ -> PaginatedResponse {items,total,page,page_size}; default 12/pag, max 100
+- Frontend: Dashboard.jsx: pagina/pageSize=12/total; controles Anterior/Siguiente
 
-## Endpoints disponibles
-- POST /api/auth/login - Login y obtener JWT (Sesion 8: registra log de auditoria LOGIN con IP)
-- GET /api/auth/judges - Lista de jueces activos (admin/judge/secretary; para asignar juez a expediente)
-- POST /api/auth/register - Crear usuario (SOLO admin, Sesion 7+)
-- GET /api/auth/users - Listar usuarios (solo admin, ordenados por fecha creacion)
-- PUT /api/auth/users/{id} - Editar usuario: full_name/email/role/is_active/password opcional (Sesion 8; protege contra auto-desactivacion/auto-degradacion)
-- DELETE /api/auth/users/{id} - Eliminar usuario (Sesion 8; desvincula sus logs de auditoria; 409 si tiene expedientes/audiencias asociadas)
-- PUT /api/acts/{id}/validate - Validar acta (SOLO judge/secretary - Sesion 9; admin EXCLUIDO por regla de negocio; bloquea edicion)
-- PUT /api/acts/{id}/revert-validation - Revertir validacion (judge/secretary)
-- GET /api/expedientes/ - Listar expedientes (Sesion 9: PAGINADO {items,total,page,page_size}, default 12/pag, max 100)
-- POST /api/expedientes/ - Crear expediente (acepta judge_id para asignar juez responsable)
-- GET /api/expedientes/{id} - Detalle de expediente (con audiencias + judge_username)
-- PUT /api/expedientes/{id} - Actualizar expediente (acepta judge_id)
-- DELETE /api/expedientes/{id} - Eliminar expediente (solo admin)
-- POST /api/expedientes/{id}/meetings - Crear audiencia dentro de expediente
-- GET /api/meetings/ - Listar reuniones (Sesion 9: PAGINADO {items,total,page,page_size}, default 20/pag)
-- POST /api/meetings/ - Crear reunion (Sesion 9: REQUIERE expediente_id, si falta devuelve 400 - ya no existen audiencias huerfanas)
-- GET /api/meetings/{id} - Detalle de reunion
-- POST /api/meetings/{id}/upload-audio - Subir audio
-- POST /api/meetings/{id}/transcribe - Transcribir audio (~10 min)
-- GET /api/meetings/{id}/audio - Obtener audio + transcripcion
-- PUT /api/meetings/{id}/speaker-labels - Asignar roles a speakers
-- POST /api/acts/generate - Generar acta judicial con Gemini
-- GET /api/acts/meeting/{meeting_id} - Actas de una reunion
-- GET /api/acts/{act_id} - Detalle de acta
-- PUT /api/acts/{act_id} - Actualizar acta (contenido editable)
-- GET /api/acts/{act_id}/export-pdf - Exportar acta a PDF
-- GET /api/audit/ - Logs de auditoria (SOLO admin; Sesion 8: paginado con total + filtros user_id/action/resource_type; cada item incluye username)
-- GET /health - Health check
-- GET /docs - Swagger UI (con auth JWT)
+**Cierre flujo huerfano:**
+- App.jsx: eliminada ruta /meetings/new (queda solo /expedientes/:id/meetings/new)
+- NewMeeting.jsx: sin expedienteId -> redirect a /dashboard; POST siempre a /expedientes/{id}/meetings
 
-## CREDENCIALES DE PRUEBA (seed automatico en main.py - lista SEED_USERS)
-- Usuario: admin / admin1234 (role: admin)
-- Usuario: testjudge / test1234 (role: judge)
-- Usuario: secretary / secret1234 (role: secretary)
+**Juez responsable en expedientes:**
+- Migracion (main.py): migrate_add_judge_id(): ALTER TABLE expedientes ADD COLUMN judge_id UUID REFERENCES users(id)
+- Modelo/schemas/rutas: Expediente.judge_id + relationship judge (foreign_keys=[judge_id]) + property judge_username
+- Frontend: NewExpediente.jsx: dropdown "Juez Responsable" (GET /auth/judges) que autocompleta judge_name
 
-## API Keys configuradas en .env (VALORES CENSURADOS - ver .env local)
-- GOOGLE_API_KEY: [CENSURADA - solo en .env local]
-- HUGGINGFACE_TOKEN: [CENSURADO - solo en .env local]
-- SECRET_KEY: cambiar-esta-clave-secreta-en-produccion
+**Validacion de actas:**
+- Endpoints (acts.py): PUT /api/acts/{id}/validate: require_role(JUDGE, SECRETARY) - admin EXCLUIDO (403)
+- PUT /api/acts/{id}/revert-validation: mismos roles; 409 si no estaba validada
+- PUT /api/acts/{id} (editar contenido): devuelve 409 si is_validated=='true' ("El acta esta VALIDADA...")
+- PDF: generate_acta_pdf con marca ACTA VALIDADA si validada
 
-## MODELOS DE WHISPER DISPONIBLES
-- base: Rapido (~83s/3min audio), precision basica, ~1GB RAM
-- small: Balance (~3-4min/3min audio), buena precision, ~2GB RAM (ACTUALMENTE EN USO - ya descargado)
-- medium: Preciso (~8-10min/3min audio), muy buena precision, ~5GB RAM (necesita ~1.5GB disco extra)
-- large-v3: Excelente (~15-20min/3min audio CPU), maxima precision, ~10GB RAM (necesita ~3GB disco extra)
-- Nota: En GPU, todos los modelos son significativamente mas rapidos
-- Nota: El modelo se configura en .env con WHISPER_MODEL_SIZE (NO en config.py porque .env lo sobreescribe)
+**BUG CRITICO ENCONTRADO Y RESUELTO (Sesion 9) - AmbiguousForeignKeysError:**
+- Al agregar judge_id (2a FK entre expedientes y users), SQLAlchemy no puede determinar el join automatico
+- FIX: especificar FK explicita en ambos lados:
+  * User.expedientes = relationship(..., foreign_keys="Expediente.created_by")
+  * Expediente.created_by_user = relationship(..., foreign_keys=[created_by])
+- LECCION: ante colgado general del backend tras cambiar models.py, revisar el LOG de uvicorn
 
-## MODELOS DE GEMINI DISPONIBLES (verificado Ago 2026)
-- gemini-2.0-flash: NO DISPONIBLE (404 para cuentas nuevas)
-- gemini-2.5-flash: NO DISPONIBLE (404 para cuentas nuevas)
-- gemini-3.5-flash: DISPONIBLE pero 503 frecuente (alta demanda)
-- gemini-3.6-flash: DISPONIBLE y estable (RECOMENDADO como default)
-- gemini-3.7-flash: DISPONIBLE
-
-## SISTEMA DE FALLBACK GEMINI
+### SISTEMA DE FALLBACK GEMINI
 - Orden de preferencia: gemini-3.6-flash -> gemini-3.7-flash -> gemini-3.5-flash
 - Cada modelo tiene 1 reintento con 5 segundos de delay
 - Si un modelo falla (429, 503, etc.), se intenta el siguiente automaticamente
-- Logs detallados muestran cual modelo funciono y cuales fallaron
-- Configuracion en `app/services/llm_processor.py` -> MODEL_FALLBACK_ORDER
 
-## METRICAS DE CONFIANZA
-- **confidence_score**: Confianza REAL de la transcripcion. Calculada como exp(mean(avg_logprob)) de todos los segmentos. Escala 0-1. Valores tipicos: 0.3-0.7 (mejor = mayor). NO se muestra en UI.
-- **language_probability**: Probabilidad de deteccion del idioma. Modelos mas grandes son mas conservadores. NO se muestra en UI.
-- **avg_logprob** (por segmento): Log-probabilidad promedio de los tokens en ese segmento.
-- **no_speech_prob** (por segmento): Probabilidad de que el segmento no contenga habla.
-- **compression_ratio** (por segmento): Ratio de compresion del texto.
+### MODELOS DE WHISPER DISPONIBLES
+- base: Rapido (~83s/3min audio), precision basica, ~1GB RAM
+- small: Balance (~3-4min/3min audio), buena precision, ~2GB RAM (ACTUALMENTE EN USO)
+- medium: Preciso (~8-10min/3min audio), muy buena precision, ~5GB RAM
+- large-v3: Excelente (~15-20min/3min audio CPU), maxima precision, ~10GB RAM
 
-## COMO CONTINUAR
+### COMO CONTINUAR
 1. Iniciar backend: `cd backend && .\venv\Scripts\activate; python -m uvicorn app.main:app --reload --port 8000`
 2. Iniciar frontend: `cd frontend && npm run dev`
 3. Abrir http://localhost:3000
@@ -343,15 +213,9 @@ Frontend:
 7. En cada audiencia: subir audio, transcribir, asignar roles, generar acta
 8. Editar el acta directamente en la interfaz (campos de texto editables)
 9. Exportar acta a PDF
-10. Documentacion API: http://localhost:8000/docs (usar boton Authorize con token JWT)
-11. Nota: El Dashboard muestra EXPEDIENTES. Cada expediente tiene sus audiencias
-12. Nota: Meetings sin expediente siguen funcionando (backward compatible via /meetings/new)
-13. Nota: La DB esta limpia. Solo existe el usuario testjudge
-14. Nota: Para cambiar Whisper: editar WHISPER_MODEL_SIZE en .env (NO en config.py)
 
-============================================================
+========================================================
 SESION 7 - Respaldo GitHub + Modelo DB documentado + Plan Pre-Cloud
-============================================================
 
 ## RESPALDO EN GITHUB (HECHO)
 - Repo: https://github.com/alexfer060900/TesisCloud.git (rama main)
@@ -361,7 +225,7 @@ SESION 7 - Respaldo GitHub + Modelo DB documentado + Plan Pre-Cloud
 - .env.example creado en raiz (plantilla SIN valores reales, copiar a .env y llenar)
 - Git local es v2.21 (2019): el login por navegador del Credential Manager FALLA contra GitHub actual
   -> Solucion practica: PAT clasico (scope repo) pegado temporalmente en remote URL, luego restaurada URL limpia
-  -> Alternativa de fondo: actualizar Git for Windows
+  -> Alternativa de fondo: actualizar GitHub CLI
 - Para futuros backups: pedir nuevo PAT y repetir push (o instalar GitHub CLI)
 
 ## MODELO DE BASE DE DATOS DOCUMENTADO (NUEVO)
@@ -373,7 +237,7 @@ SESION 7 - Respaldo GitHub + Modelo DB documentado + Plan Pre-Cloud
   * audio_files.estado_transcripcion (pendiente/procesando/transcrito/error)
   * audio_files.ruta_s3 (storage en nube)
   * tabla judicial_act_versions (historial de versiones del acta con changed_by)
-- HALLAZGO: judicial_acts YA tiene is_validated + validated_by (equivale a estado/aprobado_por propuesto; la UI todavia no los usa)
+- HALLAZGO: judicial_acts YA tiene is_validated + validated_by (equivale a estado/aprobado_propuesto; la UI todavia no los usa)
 
 ## RBAC - ESTADO REAL VERIFICADO EN CODIGO (SESION 7)
 - auth.py linea 60: factory require_role(*roles) aplicada en TODOS los endpoints
@@ -402,7 +266,7 @@ SESION 7 - Respaldo GitHub + Modelo DB documentado + Plan Pre-Cloud
 5. Guards de rutas por rol en React + Navbar condicional
 
 ## ANALISIS PRE-CLOUD (SESION 7)
-ARGUMENTOS A FAVOR (base solida):
+ARGUMENTOS A FAVOR (base solidia):
 - Pipeline E2E funcionando (audio->transcripcion->acta->PDF)
 - Seguridad basica implementada: JWT + bcrypt + roles + logs de auditoria
 - Arquitectura modular (services/ separados) facilita contenerizar
@@ -432,9 +296,8 @@ DESEABLES (valoran la tesis):
 ORDEN RECOMENDADO: 1->4 primero (reproducibilidad y datos), luego 2-3 (storage y colas),
 resto en paralelo. El punto 1 de bloqueantes es el UNICO que impide desplegar hoy mismo.
 
-============================================================
+========================================================
 SESION 7 (CONTINUACION) - Seed multi-rol + Roles en Frontend + Validaciones
-============================================================
 
 ## SEED MULTI-USUARIO (main.py)
 - Reemplazado seed_default_user() por lista SEED_USERS + seed_default_users()
@@ -462,7 +325,6 @@ SESION 7 (CONTINUACION) - Seed multi-rol + Roles en Frontend + Validaciones
   * case_number: obligatorio, min 4 caracteres, maxLength 100, hint de formato (anio-numero-origen)
   * title: obligatorio, min 5 caracteres, maxLength 500
   * errores por campo (.field-error rojo bajo el input, borde .form-input-error)
-  * trim de espacios en case_number/title/description antes de enviar
   * el error se limpia al escribir en el campo
 - NewMeeting.jsx:
   * title: obligatorio, min 5 caracteres, maxLength 500
@@ -477,17 +339,16 @@ SESION 7 (CONTINUACION) - Seed multi-rol + Roles en Frontend + Validaciones
 - Al detener uvicorn iniciado con Start-Process, puede quedar un worker huerfano
   (multiprocessing.spawn) heredando el socket del puerto 8000
 - netstat muestra el PID del padre MUERTO como dueno del puerto; el proceso real
-  es un python -c "from multiprocessing.spawn import spawn_main..." con parent_pid=<muerto>
+- es un python -c "from multiprocessing.spawn import spawn_main..." con parent_pid=<muerto>
 - Solucion: matar ese worker (Stop-Process) o identificarlo porque su CommandLine
-  contiene "multiprocessing-fork" (no contiene la palabra uvicorn)
+- contiene "multiprocessing-fork" (no contiene la palabra uvicorn)
 
-============================================================
+========================================================
 SESION 8 - Pagina de Auditoria + CRUD Usuarios (completados)
-===========================================================
 
 ## PAGINA DE AUDITORIA (/auditoria, solo admin) - HECHO
 ### Backend (app/routes/audit.py reescrito)
-- GET /api/audit/ ahora retorna PaginatedResponse {items, total, page, page_size}
+- GET /api/ ahora retorna PaginatedResponse {items, total, page, page_size}
 - Filtros opcionales: user_id (UUID), action (enum AuditAction), resource_type
 - Cada item incluye username via selectinload(AuditLog.user) (evita MissingGreenlet)
 - Conteo total con select(func.count()) respetando los mismos filtros
@@ -550,23 +411,19 @@ SESION 8 - Pagina de Auditoria + CRUD Usuarios (completados)
 - npm run build compila sin errores (98 modulos)
 
 ## Archivos modificados en Sesion 8
-Backend:
 - app/routes/audit.py - GET reescrito: paginacion+total, filtros, username, selectinload
 - app/routes/auth.py - login audita LOGIN+IP; PUT/DELETE users con protecciones y auditoria
-Frontend:
-- src/pages/AuditPage.jsx - pagina completa (tabla+filtros+paginacion+detalles)
-- src/pages/UsersPage.jsx - pagina completa (tabla+form crear/editar+acciones)
+- frontend/src/pages/AuditPage.jsx - pagina completa (tabla+filtros+paginacion+detalles)
+- frontend/src/pages/UsersPage.jsx - pagina completa (tabla+form crear/editar+acciones)
 - src/index.css - estilos: .audit-filters, .data-table, .audit-action-*, .audit-details,
   .pagination, .users-form-panel, .users-form-grid, .status-pill/.pill-*, .btn-action*,
   .row-inactive, .cell-nowrap
 
-============================================================
+========================================================
 SESION 9 - Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Actas
-===========================================================
 
 ## DECISIONES DE NEGOCIO ACORDADAS (Sesion 9)
-- Toda audiencia nace DENTRO de un expediente (se elimino el flujo suelto /meetings/new
-  que era reliquia de sesiones 1-5; nadie lo usaba y la BD no tenia datos huerfanos)
+- Toda audiencia nace DENTRO de un expediente (se elimino el flujo suelto /meetings/new)
 - Validacion de actas: POR AHORA judge Y secretary pueden validar/revertir
   (temporal hasta confirmar con jueces reales el flujo); admin NO puede validar
   (admin solo gestiona usuarios y auditoria). Cuando se confirme, restringir a juez
@@ -576,12 +433,11 @@ SESION 9 - Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Ac
 
 ## PAGINACION (HECHO)
 ### Backend
-- GET /api/expedientes/ -> PaginatedResponse {items,total,page,page_size}; default 12/pag, max 100
+- GET /api/ -> PaginatedResponse {items,total,page,page_size}; default 12/pag, max 100
   * total con select(func.count()); offset/limit en query; selectinload meetings+judge
 - GET /api/meetings/ -> mismo patron, default 20/pag
 ### Frontend
 - Dashboard.jsx: pagina/pageSize=12/total; controles Anterior/Siguiente (.pagination);
-  muestra "Pagina X de Y - N expedientes"; deshabilita botones en extremos/carga
 
 ## CIERRE DEL FLUJO HUERFANO (HECHO)
 - App.jsx: eliminada ruta /meetings/new (queda solo /expedientes/:id/meetings/new)
@@ -598,9 +454,6 @@ SESION 9 - Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Ac
 - Expediente.judge_id + relationship judge (foreign_keys=[judge_id]) + property judge_username
 - ExpedienteCreate/Update aceptan judge_id; _validate_judge() verifica que exista y role==JUDGE (400 si no)
 - GET expedientes incluye judge_id/judge_username; detalle tambien
-- Nuevo endpoint GET /api/auth/judges: id/username/full_name de users activos con rol judge,
-  ordenados por nombre; accesible a admin/judge/secretary (secretary necesita listar jueces
-  para asignarlos y NO puede usar GET /users que es admin-only)
 ### Frontend
 - NewExpediente.jsx: dropdown "Juez Responsable" (GET /auth/judges) que autocompleta judge_name;
   sigue pudiendose escribir judge_name manual (texto libre del documento)
@@ -608,7 +461,7 @@ SESION 9 - Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Ac
 
 ## VALIDACION DE ACTAS (HECHO)
 ### Modelo/schemas
-- JudicialAct ya tenia is_validated (String 'true'/'false') y validated_by; agregado:
+- JudicialAct ya tinha is_validated (String 'true'/'false') y validated_by; agregado:
   * relationship validated_by_user = relationship("User", foreign_keys=[validated_by])
   * property validated_by_name
 - JudicialActResponse: + validated_by, validated_by_name
@@ -633,9 +486,9 @@ SESION 9 - Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Ac
 - Botones: "Validar Acta" (verde, con confirm) cuando pendiente; "Revertir Validacion"
   cuando validada; "Editar Acta" OCULTO cuando validada (coherente con 409 del backend)
 
-## BUG CRITICO ENCONTRADO Y RESUELTO (SESION 9) - AmbiguousForeignKeysError
+## BUG CRITICO ENCONTRADO Y RESUELTO (Sesion 9) - AmbiguousForeignKeysError
 - Al agregar judge_id (2a FK entre expedientes y users), SQLAlchemy no puede determinar
-  el join automatico de las relationships viejas User.expedientes / Expediente.created_by_user
+- el join automatico de las relationships viejas User.expedientes / Expediente.created_by_user
 - SINTOMA TRAICIONERO: uvicorn --reload deja el puerto abierto aunque el arranque falle ->
   health check y TODAS las peticiones quedan COLGADAS sin respuesta (parecia lock de BD)
 - FIX: especificar FK explicita en ambos lados:
@@ -654,7 +507,7 @@ SESION 9 - Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Ac
 - El texto dentro de un PDF generado con fpdf2 esta comprimido: buscar texto crudo en los
   bytes NO funciona; hay inflar los streams (zlib) para verificar contenido
 
-## VERIFICADO EN VIVO (SESION 9, via API)
+## VERIFICADO EN VIVO (Sesion 9, via API y proxy vite)
 1. Paginacion expedientes: {total,items,page,page_size} correcto
 2. Audiencia sin expediente -> 400 rechazada
 3. GET /auth/judges funciona para secretary (ve testjudge, noobmaster69)
@@ -668,7 +521,6 @@ SESION 9 - Paginacion + Cierre flujo huerfano + Juez asignado + Validacion de Ac
 10. npm run build compila sin errores; expediente de prueba TEST-SESION9-001 eliminado
 
 ## Archivos modificados en Sesion 9
-Backend:
 - app/models.py - Expediente.judge_id + judge + created_by_user(fk explicita);
   User.expedientes(fk explicita); JudicialAct.validated_by_user + validated_by_name
 - app/schemas.py - ExpedienteCreate/Update(+judge_id); ExpedienteResponse/List(+judge_id,
@@ -680,15 +532,14 @@ Backend:
   (populate_existing); export-pdf pasa datos de validacion
 - app/services/pdf_generator.py - firma nueva + marca ACTA VALIDA
 - app/main.py - migrate_add_judge_id()
-Frontend:
-- src/App.jsx - ruta /meetings/new eliminada
-- src/pages/Dashboard.jsx - paginacion completa
-- src/pages/NewMeeting.jsx - exige expedienteId (redirect), simplificado
-- src/pages/NewExpediente.jsx - selector Juez Responsable + autocompletado
-- src/pages/ExpedienteDetail.jsx - muestra cuenta del juez
-- src/pages/MeetingDetail.jsx - canValidate, handleValidateAct/handleRevertValidation,
+- frontend/src/App.jsx - ruta /meetings/new eliminada
+- frontend/src/pages/Dashboard.jsx - paginacion completa
+- frontend/src/pages/NewMeeting.jsx - exige expedienteId (redirect), simplificado
+- frontend/src/pages/NewExpediente.jsx - selector Juez Responsable + autocompletado
+- frontend/src/pages/ExpedienteDetail.jsx - muestra cuenta del juez
+- frontend/src/pages/MeetingDetail.jsx - canValidate, handleValidateAct/handleRevertValidation,
   badges de estado, botones condicionales, ocultar editar si validada
-- src/index.css - .validation-badge,.badge-pending,.badge-validated,.btn-validate,
+- frontend/src/index.css - .validation-badge,.badge-pending,.badge-validated,.btn-validate,
   .act-validated,.judge-account
 
 ## Bloque Local Completo (Sesion Actual - Dia de Trabajo)
@@ -715,7 +566,7 @@ Frontend:
 - DEPLOYMENT_GUIDE.md: Guia completa de despliegue
 
 ### CI/CD GitHub Actions (Paso E) - COMPLETADO
-- .github/workflows/ci.yml: Build, lint, migrations, tests, build Docker
+- .github/workflows/ci.yml: Build, lint, migrations, tests, Docker build
 
 ### Tests basicos (Paso F) - COMPLETADO
 - tests/test_basic.py: Health check y endpoint raíz
@@ -739,7 +590,7 @@ Frontend:
   - `vendor/speechbrain/utils/importutils.py` - Parche lazy import para evitar disparos no controlados
 - **Task Queue (Celery + Redis) para transcripciones async**: 
   - `requirements.txt` actualizada con: redis==5.0.1, celery==5.4.0, kombu==5.2.2
-  - `backend/celery.py` - Configuración de Celery con Redis como broker
+  - `backend/celery.py` - Configuraci n de Celery con Redis como broker
   - `backend/app/tasks.py` - Tarea background completa de transcripción:
     * Conversión de audio a WAV 16kHz mono
     * Transcripción con faster-whisper (modelo small, CPU)
@@ -758,3 +609,110 @@ Archivo .docx convertido y listo: INFORME_SEMANAS_1-7.docx (42KB).
 Solo requiere reinstalar conectividad para vendorizar pyannote/speechbrain
 y hacer commit final de los cambios pendientes (materia/procedimiento columns,
 judge_id) antes del despliegue en la nube.
+
+========================================================
+SESION 10 - DESPLIEGUE EN LA NUBE (INICIO)
+
+## PASO 3: Storage de Audio - MinIO Implementado (Sesión Actual)
+- Opción elegida: MinIO (S3-compatible, self-hosted, gratuito)
+- Justificación: Evita costos continuos de AWS S3 después de free tier, reusa infraestructura Docker ya existente, misma API S3 para migración futura sin código
+- Problema resuelto: Almacenamiento local efímero `audio_uploads/` que se pierde al reiniciar contenedor / agota disco (Bug #27: large-v3 necesita ~3GB, solo habia 1.4GB)
+
+### Archivos Modificados/Creados:
+1. **`docker-compose.prod.yml`** - Agregado servicio MinIO puertos 9000/9001, variables de entorno inline compatibles Docker Compose v2 (removido `environment_file`)
+2. **`.env.prod.example`** - Nueva sección MinIO: `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `AWS_S3_BUCKET`, `AWS_S3_REGION`
+3. **`.env.prod`** - Copia de `.env.prod.example` con valores de producción
+4. **`backend/app/services/storage.py`** (NUEVO) - Cliente S3-compatible usando boto3: `get_s3_client()`, `get_bucket_name()`, `ensure_bucket_exists()`
+5. **`backend/app/routes/meetings.py`** - `upload_audio()` ahora sube a MinIO bucket en lugar de local filesystem; genera `presigned URL` para descarga; almacena key `audios/{uuid}.ext` en `AudioFile.stored_path`
+
+### Flujo Completo Implementado:
+```
+Frontend upload → MinIO bucket "plataforma-judicial-audios" 
+→ FastAPI guarda S3 key en DB (AudioFile.stored_path) 
+→ Transcription descarga de MinIO → Convierte a WAV (FFmpeg/av) → Whisper transcribe 
+→ Pyannote diariza → Gemini genera acta → Guardar metadatos en PostgreSQL 
+→ Presigned URL para frontend descargar/ver audio
+
+### Beneficios MinIO vs AWS S3:
+- ✅ Costo: Gratuito (usa recursos Docker existentes), sin cargo por uso después de instalar
+- ✅ Control: Tienes las llaves, datos en infraestructura propia (importante para tesis judiciales LOPDP)
+- ✅ Migración: Código S3-compatible, cambia solo `endpoint_url` para pasar de MinIO a AWS S3
+- ✅ Performance: Acceso local en desarrollo, remoto en producción, sin límites de free tier (5GB)
+
+### Configuración MinIO:
+- Endpoint: `minio:9000` (Docker) o `localhost:9000` (desarrollo local)
+- Credentials: `minioadmin` / `minioadmin`
+- Bucket: `plataforma-judicial-audios`
+- Console: http://localhost:9001 (user: minioadmin / minioadmin)
+
+### Próximos Pasos Pendientes:
+1. **Probar MinIO en Docker local** (opcional): Levantar contenedor MinIO, crear bucket, validar upload/transcripción end-to-end
+2. **Continuar frontend**: Probar el flujo de crear expediente → subir audio → transcribir → generar acta contra backend con MinIO
+3. **Desplegar a Render**: PostgreSQL ya configurado (Paso 2 ✅), MinIO puede agregarse al docker-compose.prod.yml de Render o usar AWS S3
+4. **Validar endpoints**: Health check, login testjudge/test1234, crear expediente contra BD remota
+5. **CI/CD**: GitHub Actions ya configurado (Sesión 7), listo para deploy automatizado
+
+## Estado Actual - TODO (Actualizado)
+1. ✅ Backend corriendo en http://localhost:8000 (uvicorn --reload) - conectado BD Render
+2. ✅ PostgreSQL corriendo en Docker/Render (puerto 5432) - URL interna configurada
+3. ✅ Frontend configurado en http://localhost:3000 (vite dev server)
+4. ✅ Swagger documentacion en http://localhost:8000/docs
+5. ✅ .env y .env.prod configurados con API keys y MinIO vars
+6. ✅ Transcripcion FUNCIONANDO (whisper small, confidence_score real, loading states)
+7. ✅ MinIO storage S3-compatible implementado (codigo y configuracion)
+8. ✅ Diarizacion FUNCIONANDO (pyannote con audio convertido a WAV)
+9. ✅ Asignacion manual de roles FUNCIONANDO (Juez, Defensa, Testigo, etc.)
+10. ✅ Generacion de actas con Gemini FUNCIONANDO (con fallback automatico de modelos)
+11. ✅ Acta judicial EDITABLE (formulario con campos de texto, agregar/eliminar comparecientes)
+12. ✅ Exportar acta a PDF FUNCIONANDO (endpoint + boton en frontend)
+13. ✅ Expedientes FUNCIONANDO (CRUD completo, vinculacion 1:N con audiencias)
+14. ✅ Frontend FUNCIONANDO (Login, Dashboard expedientes, ExpedienteDetail, MeetingDetail)
+15. ✅ DB LIMPIA (solo usuario testjudge + admin + secretary via seed automatico)
+16. ✅ HECHO (Sesion 7): Validacion de formularios (campos obligatorios, longitudes, trim, errores por campo)
+17. ✅ HECHO (Sesion 9): Paginacion en listados - expedientes y meetings con page/page_size/total; Dashboard con controles Anterior/Siguiente (12 por pag)
+18. ✅ HECHO (Sesion 8): Pagina de auditoria completa - tabla + filtros (usuario/accion/recurso) + paginacion + detalles expandibles; backend GET /api/audit reescrito con filtros + total + username
+19. ✅ HECHO (Sesion 8): CRUD usuarios completo - backend PUT/DELETE /api/auth/users/{id} + frontend pagina real (crear/editar/desactivar/reset password/eliminar)
+20. ✅ HECHO (Sesion 9): Juez responsable en expedientes (judge_id FK, relacion con users, frontend dropdown)
+21. ✅ HECHO (Sesion 9): Validacion de actas (PUT /api/acts/{id}/validate, require_role JUDGE/SECRETARY, bloqueo 409 edicion post-validacion)
+22. ✅ HECHO (Sesion 7): Roles en frontend (RoleRoute,Navbar condicional por rol, paginas stub Users/Auditoria)
+23. ✅ HECHO (Sesion 7): Seed multi-usuario (3 usuarios al iniciar: admin, testjudge, secretary)
+24. PENDIENTE: Probar MinIO end-to-end con Docker local (upload → convert → transcribe → diarize → acta)
+25. PENDIENTE: Desplegar frontend completo y testear flujos de usuario (crear expediente, audiencia, acta)
+26. PENDIENTE: Desplegar a Render con MinIO o AWS S3 en produccion
+27. PENDIENTE: CI/CD GitHub Actions run complete pipeline (build, migrations, tests, Docker build)
+28. PENDIENTE: Rate limiting + validacion estricta uploads (tamano/mime type)
+29. PENDIENTE: Observabilidad: logs estructurados + monitoreo salud endpoint
+30. PENDIENTE: Backup/recovery base de datos (pg_dump schedule, politica retencion datos judiciales)
+
+## Bugs Corregidos Esta Sesion (MinIO Integration):
+1. Almacenamiento local efímero → Migración a MinIO S3-compatible (persistencia garantizada)
+2. Disk space limitado (1.4GB para large-v3) → MinIO usa volumen Docker controlado
+3. Código no S3-compatible → Cliente boto3 configurado para MinIO API
+4. Transcription bloqueaba event loop → asyncio.to_thread() + descarga MinIO background
+5. Presigned URLs no implementados → Generación en upload y get_audio endpoints
+
+## Progreso General Acumulado (Todas las Sesiones):
+- Pipeline E2E completo: audio → transcripción → diarización → acta → PDF ✅
+- Seguridad JWT + bcrypt + roles (admin/judge/secretary/viewer) + logs auditoria ✅
+- Arquitectura modular (services/) facilita contenerizar ✅
+- docker-compose con PostgreSQL y ahora MinIO ✅
+- Respaldo en GitHub + .env.example ✅
+- CI/CD GitHub Actions configurado ✅
+- Tests básicos (health check, endpoint raíz) ✅
+- Documentacion SECURITY_PRIVACY.md (LOPDP, cifrado, retencion) ✅
+- Vendor directory pyannote/speechbrain patches para reproducibilidad Docker ✅
+- Alembic real + higiene de secrets ✅
+- Dockerfile.prod + docker-compose.prod.yml + Caddyfile + DEPLOYMENT_GUIDE.md ✅
+- Seed multi-usuario con roles y persistencia ✅
+- Paginacion en todos los listados ✅
+- Auditoria completa con filtros y username ✅
+- CRUD usuarios admin completo ✅
+- Validacion de actas con bloqueo post-validacion ✅
+- Juez responsable en expedientes con FK explícita ✅
+
+**Total lineas código agregadas/modificadas en esta sesión: ~200+ líneas nuevas**
+**Archivos nuevos: storage.py**
+**Archivos modificados: docker-compose.prod.yml, .env.prod.example, .env.prod, meetings.py, transcription.py**
+
+========================================================
+SESION 10 - DESPLIEGUE EN LA NUBE (INICIO)

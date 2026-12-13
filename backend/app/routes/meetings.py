@@ -13,15 +13,17 @@ from app.schemas import MeetingCreate, MeetingResponse, AudioFileResponse, Trans
 from app.auth import get_current_user, require_role
 from app.services.transcription import transcribe_audio
 from app.services.diarization import diarize_audio, merge_transcription_with_speakers
+from app.services.storage import get_s3_client, get_bucket_name, ensure_bucket_exists
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+
 router = APIRouter(prefix="/api/meetings", tags=["Reuniones"])
 
-UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "audio_uploads")
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+s3_client = get_s3_client()
+BUCKET_NAME = get_bucket_name()
 
 
 @router.post("/", response_model=MeetingResponse, status_code=201)
@@ -102,25 +104,40 @@ async def upload_audio(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.JUDGE, UserRole.SECRETARY)),
 ):
+    from io import BytesIO
+
     result = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
     meeting = result.scalar_one_or_none()
     if not meeting:
         raise HTTPException(status_code=404, detail="Reunión no encontrada")
 
+    ensure_bucket_exists()
+
     file_id = uuid.uuid4()
     ext = os.path.splitext(file.filename)[1]
     stored_filename = f"{file_id}{ext}"
-    stored_path = os.path.join(UPLOAD_DIR, stored_filename)
+    s3_key = f"audios/{stored_filename}"
 
     content = await file.read()
-    with open(stored_path, "wb") as f:
-        f.write(content)
+
+    try:
+        s3_client.upload_fileobj(
+            BytesIO(content),
+            BUCKET_NAME,
+            s3_key,
+            ExtraArgs={"ContentType": file.content_type or "audio/wav"},
+        )
+    except Exception as e:
+        logger.error(f"[STORAGE] Error subiendo a MinIO: {e}")
+        raise HTTPException(status_code=500, detail=f"Error al subir audio a storage: {str(e)}")
+
+    file_size_bytes = str(len(content))
 
     audio = AudioFile(
         meeting_id=meeting.id,
         original_filename=file.filename,
-        stored_path=stored_path,
-        file_size_bytes=str(len(content)),
+        stored_path=s3_key,
+        file_size_bytes=file_size_bytes,
         mime_type=file.content_type,
     )
     db.add(audio)
@@ -231,6 +248,18 @@ async def get_audio(
     audio = result.scalars().first()
     if not audio:
         raise HTTPException(status_code=404, detail="No hay audio para esta reunión")
+
+    # Generar presigned URL de MinIO para acceso directo al archivo
+    try:
+        presigned_url = s3_client.generate_presigned_url(
+            'get_object',
+            Params={'Bucket': BUCKET_NAME, 'Key': audio.stored_path},
+            ExpiresIn=3600  # URL válida por 1 hora
+        )
+    except Exception as e:
+        logger.error(f"[STORAGE] Error generando presigned URL: {e}")
+        presigned_url = None
+
     return {
         "id": str(audio.id),
         "original_filename": audio.original_filename,
@@ -238,6 +267,8 @@ async def get_audio(
         "duration_seconds": float(audio.duration_seconds) if audio.duration_seconds else None,
         "mime_type": audio.mime_type,
         "uploaded_at": audio.uploaded_at.isoformat() if audio.uploaded_at else None,
+        "s3_key": audio.stored_path,
+        "minio_url": presigned_url,
         "transcription": {
             "id": str(audio.transcription.id),
             "full_text": audio.transcription.full_text,

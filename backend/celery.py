@@ -1,6 +1,7 @@
 """Celery application configuration for Plataforma Judicial."""
 
 import os
+from __future__ import absolute_import
 from celery import Celery
 
 # Usar la variable de entorno BROKER_URL o Redis default
@@ -11,7 +12,6 @@ celery_app = Celery(
     "plataforma_judicial",
     broker=broker_url,
     backend=result_backend,
-    include=["backend.app.tasks"],  # Módulo donde definiremos las tasks
 )
 
 # Configuración estándar
@@ -27,6 +27,10 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_acks_late=True,
 )
+
+# Autodiscover tasks from app.tasks module
+celery_app.autodiscover_tasks(["app.tasks"])
+
 
 if __name__ == "__main__":
     celery_app.start()

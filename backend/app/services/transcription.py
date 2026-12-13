@@ -1,15 +1,30 @@
 import logging
 import math
 import time
+import os
+from io import BytesIO
 from faster_whisper import WhisperModel
 from app.config import get_settings
 from app.services.audio_utils import convert_to_wav
+from app.services.storage import get_s3_client
 
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+s3_client = get_s3_client()
 
-_model = None
+
+def _download_from_minio(s3_key: str) -> str:
+    """Descargar archivo de MinIO a path temporal local."""
+    local_tmp = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "audio_uploads", "wav_temp", os.path.basename(s3_key))
+    os.makedirs(os.path.dirname(local_tmp), exist_ok=True)
+    try:
+        s3_client.download_file("plataforma-judicial-audios", s3_key, local_tmp)
+        logger.info(f"[TRANSCRIBE] Descargado de MinIO a local: {local_tmp}")
+        return local_tmp
+    except Exception as e:
+        logger.error(f"[TRANSCRIBE] Error descargando de MinIO: {e}")
+        raise
 
 
 def get_whisper_model() -> WhisperModel:
@@ -25,6 +40,11 @@ def get_whisper_model() -> WhisperModel:
 
 def transcribe_audio(audio_path: str) -> dict:
     start = time.time()
+
+    # Si el path es una key de S3 (empieza con audios/), descargar de MinIO
+    if audio_path and audio_path.startswith("audios/"):
+        audio_path = _download_from_minio(audio_path)
+        logger.info(f"[TRANSCRIBE] Audio descargado de MinIO: {audio_path}")
 
     wav_path = convert_to_wav(audio_path)
     logger.info(f"[TRANSCRIBE] Usando WAV para Whisper: {wav_path}")
