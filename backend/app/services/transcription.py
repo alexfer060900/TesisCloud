@@ -13,6 +13,9 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 s3_client = get_s3_client()
 
+# Variable global para cachear el modelo Whisper y no recargarlo en cada petición
+_model = None
+
 
 def _download_from_minio(s3_key: str) -> str:
     """Descargar archivo de MinIO a path temporal local."""
