@@ -17,7 +17,7 @@ class Settings(BaseSettings):
 
     GOOGLE_API_KEY: str = ""
 
-    WHISPER_MODEL_SIZE: str = "large-v3"
+    WHISPER_MODEL_SIZE: str = "small"
     WHISPER_DEVICE: str = "cpu"
     WHISPER_COMPUTE_TYPE: str = "int8"
 
