@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_extra="")
 
-    DATABASE_URL: str = "postgresql+asyncpg://plataforma_db_yb9k_user:ry36b6KrQTFPVenPZE33AhCvgu6NW8f0@dpg-dcco44q9lscs738td3o0-a/plataforma_judicial?sslmode=require"
+    DATABASE_URL: str = "postgresql+asyncpg://plataforma_db_yb9k_user:ry36b6KrQTFPVenPZE33AhCvgu6NW8f0@dpg-dcco44q9lscs738td3o0-a/plataforma_db_yb9k"
     SECRET_KEY: str = "cambiar-esta-clave-secreta-en-produccion"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
