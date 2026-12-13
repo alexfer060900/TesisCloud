@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     MINIO_SECRET_KEY: str = "minioadmin"
     AWS_S3_BUCKET: str = "plataforma-judicial-audios"
     AWS_S3_REGION: str = "us-east-1"
+    AWS_ACCESS_KEY_ID: str = ""
+    AWS_SECRET_ACCESS_KEY: str = ""
 
     model_config = SettingsConfigDict(
         env_file=[

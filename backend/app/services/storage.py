@@ -9,26 +9,32 @@ settings = get_settings()
 
 
 def get_s3_client():
-    """Crear cliente S3 configurado para MinIO (S3-compatible)."""
+    """Crear cliente S3 configurado para MinIO (local) o AWS S3 (producción)."""
     try:
-        client = boto3.client(
-            's3',
-            endpoint_url=f"http://{settings.MINIO_ENDPOINT}",
-            aws_access_key_id=settings.MINIO_ACCESS_KEY,
-            aws_secret_access_key=settings.MINIO_SECRET_KEY,
-            region_name=settings.AWS_S3_REGION,
-            config=Config(
+        client_kwargs = {
+            'region_name': settings.AWS_S3_REGION,
+            'config': Config(
                 retries={
                     'max_attempts': 10,
                     'mode': 'standard'
                 }
             ),
-        )
-        # Verificar conexión haciendo una lista de buckets simplificada
-        # Notar: MinIO no soporta ListBuckets de la misma manera, probamos head bucket
+        }
+
+        # Si está configurado MINIO_ENDPOINT, usamos MinIO local (desarrollo)
+        if settings.MINIO_ENDPOINT:
+            client_kwargs['endpoint_url'] = f"http://{settings.MINIO_ENDPOINT}"
+            client_kwargs['aws_access_key_id'] = settings.MINIO_ACCESS_KEY
+            client_kwargs['aws_secret_access_key'] = settings.MINIO_SECRET_KEY
+        else:
+            # En producción usamos AWS S3 directo con las credenciales de AWS
+            client_kwargs['aws_access_key_id'] = settings.AWS_ACCESS_KEY_ID
+            client_kwargs['aws_secret_access_key'] = settings.AWS_SECRET_ACCESS_KEY
+
+        client = boto3.client('s3', **client_kwargs)
         return client
     except Exception as e:
-        logger.error(f"[STORAGE] Error creando cliente MinIO: {e}")
+        logger.error(f"[STORAGE] Error creando cliente S3: {e}")
         raise
 
 
