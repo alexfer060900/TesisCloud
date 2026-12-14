@@ -119,5 +119,5 @@ def generate_acta_pdf(act_content: dict, meeting_info: dict = None, is_validated
             pdf.multi_cell(0, 6, res.get("descripcion", "No especificado"))
             pdf.ln(2)
 
-    pdf.output()
-    return bytes(pdf.output())
+    pdf_output = pdf.output(dest='S')
+    return bytes(pdf_output)
