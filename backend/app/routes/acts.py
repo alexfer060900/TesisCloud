@@ -287,6 +287,7 @@ async def export_act_pdf(
     )
 
     filename = f"acta_{meeting.case_number or act.id}.pdf" if meeting else f"acta_{act.id}.pdf"
+    logger.info(f"PDF export: act_id={act.id}, pdf_bytes_size={len(pdf_bytes)}, first_bytes={pdf_bytes[:20]}")
     return StreamingResponse(
         iter([pdf_bytes]),
         media_type="application/pdf",
